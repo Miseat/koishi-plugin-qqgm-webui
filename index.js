@@ -15,8 +15,15 @@ const { scan: scanMemoryMd, scopeOfFile } = require('./lib/memory-md');
 const run = promisify(execFile);
 
 async function readBody(koa) {
+  const parsed = koa.request && koa.request.body;
+  if (parsed && typeof parsed === 'object') return parsed;
+  if (typeof parsed === 'string' && parsed.trim()) {
+    try { return JSON.parse(parsed); } catch { return {}; }
+  }
   let raw = '';
-  for await (const chunk of koa.req) raw += chunk;
+  try {
+    for await (const chunk of koa.req) raw += chunk;
+  } catch { /* body already consumed */ }
   if (!raw) return {};
   try { return JSON.parse(raw); } catch { return {}; }
 }
@@ -107,7 +114,7 @@ function apply(ctx, config) {
   ctx.server.get(`${route}/api/health`, (koa) => json(koa, {
     ok: true,
     name,
-    version: '0.2.13',
+    version: '0.2.14',
     route,
     tokenRequired: !!config.token,
     remoteAllowed: !!config.allowRemote,
