@@ -10,7 +10,7 @@ const { Schema } = require('koishi');
 const { pluginList, monitor, memory } = require('./lib/data');
 
 const name = 'qqgm-webui';
-const inject = [];
+const inject = ['server'];
 
 const Config = Schema.object({
   enabled: Schema.boolean().default(true).description('启用 WebUI。'),
