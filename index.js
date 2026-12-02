@@ -81,7 +81,11 @@ function apply(ctx, config) {
     koa.body = value;
   };
 
-  ctx.server.get(route, (koa) => sendFile(koa, 'index.html'));
+  ctx.server.get(route, (koa) => {
+    if (!guard(koa)) return;
+    const qs = koa.querystring ? `?${koa.querystring}` : '';
+    koa.redirect(`${route}/${qs}`);
+  });
   ctx.server.get(`${route}/`, (koa) => sendFile(koa, 'index.html'));
   ctx.server.get(`${route}/styles.css`, (koa) => sendFile(koa, 'styles.css'));
   ctx.server.get(`${route}/app.js`, (koa) => sendFile(koa, 'app.js'));
@@ -89,7 +93,7 @@ function apply(ctx, config) {
   ctx.server.get(`${route}/api/health`, (koa) => json(koa, {
     ok: true,
     name,
-    version: '0.2.3',
+    version: '0.2.4',
     route,
     tokenRequired: !!config.token,
     remoteAllowed: !!config.allowRemote,
