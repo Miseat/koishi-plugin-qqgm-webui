@@ -333,6 +333,127 @@ function tokenQuery() {
   return token ? `?token=${encodeURIComponent(token)}` : '';
 }
 
+const escHtml = (text) => String(text == null ? '' : text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function splitScored(raw) {
+  const text = String(raw == null ? '' : raw);
+  const index = text.lastIndexOf('|');
+  if (index > 0 && /^\d+$/.test(text.slice(index + 1).trim())) {
+    return [text.slice(0, index), text.slice(index + 1).trim()];
+  }
+  return [text, ''];
+}
+
+function listRowHtml(scored, text = '', score = '') {
+  return `<div class="list-row">
+    <input class="list-text" value="${escHtml(text)}" placeholder="关键词" />
+    ${scored ? `<input class="list-score" type="number" value="${escHtml(score)}" placeholder="分值" />` : ''}
+    <button type="button" class="row-btn" data-remove-row title="删除">−</button>
+    <button type="button" class="row-btn add" data-add-row title="新增一行">+</button>
+  </div>`;
+}
+
+function renderListEditor(field, value) {
+  const rows = Array.isArray(value) ? value : [];
+  const html = rows.length
+    ? rows.map((item) => {
+      const [text, score] = splitScored(item);
+      return listRowHtml(field.scored, text, score);
+    }).join('')
+    : listRowHtml(field.scored);
+  return `<div class="list-editor" data-list-key="${field.key}" data-list-scored="${field.scored ? '1' : '0'}">
+    <div class="list-rows">${html}</div>
+    <button type="button" class="link-btn add-row" data-add-row>+ 添加一行</button>
+  </div>`;
+}
+
+function collectList(root, field) {
+  if (!root) return [];
+  const values = [];
+  for (const row of root.querySelectorAll('.list-row')) {
+    const text = row.querySelector('.list-text')?.value.trim() || '';
+    if (!text) continue;
+    const score = field.scored ? (row.querySelector('.list-score')?.value.trim() || '') : '';
+    values.push(score ? `${text}|${score}` : text);
+  }
+  return values;
+}
+
+function groupFieldHtml(field, value, index) {
+  const current = value == null ? '' : value;
+  if (field.type === 'boolean') {
+    return `<label class="group-field"><span>${escHtml(field.label)}</span>
+      <select data-group-field="${field.key}" data-group-kind="boolean">
+        <option value="">跟随全局</option>
+        <option value="true" ${current === true ? 'selected' : ''}>开启</option>
+        <option value="false" ${current === false ? 'selected' : ''}>关闭</option>
+      </select></label>`;
+  }
+  if (field.list) {
+    return `<div class="group-field block"><span>${escHtml(field.label)}</span>${renderListEditor(field, Array.isArray(current) ? current : [])}</div>`;
+  }
+  if (field.json) {
+    return `<div class="group-field block"><span>${escHtml(field.label)}</span><textarea rows="3" class="json-input" data-group-field="${field.key}" data-group-kind="json">${escHtml(JSON.stringify(current || (field.type === 'array' ? [] : {}), null, 2))}</textarea></div>`;
+  }
+  const type = field.type === 'number' ? 'number' : 'text';
+  return `<label class="group-field"><span>${escHtml(field.label)}</span>
+    <input type="${type}" data-group-field="${field.key}" data-group-kind="${type === 'number' ? 'number' : 'string'}" value="${escHtml(current)}" placeholder="留空=全局" /></label>`;
+}
+
+function groupCardHtml(field, group = {}, index = 0, collapsed = true) {
+  const body = (field.itemFields || []).map((item) => groupFieldHtml(item, group[item.key], index)).join('');
+  return `<article class="group-rule" data-group-card>
+    <div class="group-rule-head">
+      <input class="group-rule-id" value="${escHtml(group.guildId || '')}" placeholder="群号" />
+      <button type="button" class="row-btn" data-toggle-group>${collapsed ? '展开' : '收起'}</button>
+      <button type="button" class="row-btn" data-remove-group>×</button>
+    </div>
+    <div class="group-rule-body" ${collapsed ? 'hidden' : ''}>
+      <p class="group-rule-hint">不改的项目默认使用全局配置。</p>
+      ${body}
+    </div>
+  </article>`;
+}
+
+function renderGroupRules(field, value) {
+  const groups = Array.isArray(value) ? value : [];
+  const enabled = groups.length > 0;
+  return `<div class="group-rules" data-group-rules>
+    <label class="switch"><input type="checkbox" data-group-enabled ${enabled ? 'checked' : ''} /><i></i><span>${enabled ? '按群号覆盖' : '未开启，使用全局配置'}</span></label>
+    <div class="group-rules-list" ${enabled ? '' : 'hidden'}>
+      ${groups.map((group, index) => groupCardHtml(field, group, index, true)).join('')}
+      <button type="button" class="link-btn" data-add-group>+ 添加群规则</button>
+    </div>
+  </div>`;
+}
+
+function collectGroupRules(field, form) {
+  const root = form.querySelector('[data-group-rules]');
+  if (!root || !root.querySelector('[data-group-enabled]')?.checked) return [];
+  const groups = [];
+  for (const card of root.querySelectorAll('[data-group-card]')) {
+    const guildId = card.querySelector('.group-rule-id')?.value.trim() || '';
+    if (!guildId) continue;
+    const group = { guildId };
+    for (const item of field.itemFields || []) {
+      if (item.list) {
+        const list = collectList(card.querySelector(`[data-list-key="${item.key}"]`), item);
+        if (list.length) group[item.key] = list;
+      } else {
+        const input = card.querySelector(`[data-group-field="${item.key}"]`);
+        if (!input || input.value === '') continue;
+        if (item.type === 'boolean') group[item.key] = input.value === 'true';
+        else if (item.type === 'number') group[item.key] = Number(input.value);
+        else if (item.json) {
+          try { group[item.key] = JSON.parse(input.value); } catch { /* skip invalid */ }
+        } else group[item.key] = input.value;
+      }
+    }
+    groups.push(group);
+  }
+  return groups;
+}
+
 function openMainGroup(index) {
   renderMainGroup(index);
 }
@@ -347,9 +468,12 @@ function renderMainGroup(index) {
   form.innerHTML = `<div class="form-head"><div><h2>${group.title}</h2><p>${group.fields.length} 个字段 · 与 Koishi 配置页同源</p></div><span class="status ok">运行中</span></div>`
     + group.fields.map((field) => {
       const value = mainSchema.values[field.key] ?? field.default;
-      const esc = (text) => String(text == null ? '' : text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
       let control = '';
-      if (field.type === 'boolean') {
+      if (field.key === 'groupRules' && field.itemFields?.length) {
+        control = renderGroupRules(field, value);
+      } else if (field.list) {
+        control = renderListEditor(field, value);
+      } else if (field.type === 'boolean') {
         control = `<label class="switch"><input type="checkbox" data-key="${field.key}" data-kind="boolean" ${value ? 'checked' : ''} /><i></i><span>${value ? '已开启' : '已关闭'}</span></label>`;
       } else if (field.type === 'union') {
         const options = (field.options.length ? field.options : [String(value || '')]).map((opt) => `<option ${String(value) === opt ? 'selected' : ''}>${opt}</option>`).join('');
@@ -357,16 +481,16 @@ function renderMainGroup(index) {
       } else if (field.type === 'number') {
         control = `<input type="number" data-key="${field.key}" data-kind="number" value="${value ?? field.default ?? 0}" />`;
       } else if (field.json) {
-        control = `<textarea rows="5" class="json-input" data-key="${field.key}" data-kind="json">${esc(JSON.stringify(value ?? field.default ?? (field.type === 'array' ? [] : {}), null, 2))}</textarea>`;
+        control = `<textarea rows="5" class="json-input" data-key="${field.key}" data-kind="json">${escHtml(JSON.stringify(value ?? field.default ?? (field.type === 'array' ? [] : {}), null, 2))}</textarea>`;
       } else if (field.long) {
-        control = `<textarea rows="7" data-key="${field.key}" data-kind="string">${esc(value ?? field.default ?? '')}</textarea>`;
+        control = `<textarea rows="7" data-key="${field.key}" data-kind="string">${escHtml(value ?? field.default ?? '')}</textarea>`;
       } else {
-        control = `<input ${field.sensitive ? 'type="password"' : ''} data-key="${field.key}" data-kind="string" value="${esc(value ?? field.default ?? '')}" />`;
+        control = `<input ${field.sensitive ? 'type="password"' : ''} data-key="${field.key}" data-kind="string" value="${escHtml(value ?? field.default ?? '')}" />`;
       }
       return `<div class="schema-field ${field.long ? 'long' : ''}">
         <div class="schema-field-info">
-          <div class="schema-field-title">${esc(field.label || field.key)}</div>
-          <p class="schema-field-desc">${esc(field.description || '')}</p>
+          <div class="schema-field-title">${escHtml(field.label || field.key)}</div>
+          <p class="schema-field-desc">${escHtml(field.description || '')}</p>
           <code class="schema-field-key">${field.key}</code>
         </div>
         <div class="schema-field-control">${control}</div>
@@ -375,17 +499,72 @@ function renderMainGroup(index) {
     + `<div class="form-foot"><span>保存只改本组字段；写前备份 koishi.yml，重启后生效</span></div>`;
   const save = $('#saveMainSchemaGroup');
   if (save) save.onclick = () => saveMainGroup(group);
-  $$('#mainSchemaForm .switch input').forEach((input) => {
-    input.addEventListener('change', () => {
-      const text = input.parentElement?.querySelector('span');
-      if (text) text.textContent = input.checked ? '已开启' : '已关闭';
-    });
-  });
+
+  form.onclick = (event) => {
+    const addRow = event.target.closest('[data-add-row]');
+    if (addRow) {
+      const editor = addRow.closest('.list-editor');
+      if (editor) editor.querySelector('.list-rows').insertAdjacentHTML('beforeend', listRowHtml(editor.dataset.listScored === '1'));
+      return;
+    }
+    const removeRow = event.target.closest('[data-remove-row]');
+    if (removeRow) {
+      const editor = removeRow.closest('.list-editor');
+      removeRow.closest('.list-row')?.remove();
+      if (editor && !editor.querySelector('.list-row')) editor.querySelector('.list-rows').innerHTML = listRowHtml(editor.dataset.listScored === '1');
+      return;
+    }
+    const addGroup = event.target.closest('[data-add-group]');
+    if (addGroup) {
+      const rules = addGroup.closest('[data-group-rules]');
+      const groupField = group.fields.find((item) => item.key === 'groupRules');
+      const list = rules?.querySelector('.group-rules-list');
+      if (list && groupField) list.insertAdjacentHTML('beforeend', groupCardHtml(groupField, {}, 0, false));
+      return;
+    }
+    const removeGroup = event.target.closest('[data-remove-group]');
+    if (removeGroup) { removeGroup.closest('[data-group-card]')?.remove(); return; }
+    const toggleGroup = event.target.closest('[data-toggle-group]');
+    if (toggleGroup) {
+      const body = toggleGroup.closest('[data-group-card]')?.querySelector('.group-rule-body');
+      if (body) {
+        body.hidden = !body.hidden;
+        toggleGroup.textContent = body.hidden ? '展开' : '收起';
+      }
+    }
+  };
+
+  form.onchange = (event) => {
+    if (event.target.matches('[data-group-enabled]')) {
+      const rules = event.target.closest('[data-group-rules]');
+      const list = rules?.querySelector('.group-rules-list');
+      if (list) list.hidden = !event.target.checked;
+      const text = event.target.parentElement?.querySelector('span');
+      if (text) text.textContent = event.target.checked ? '按群号覆盖' : '未开启，使用全局配置';
+      if (event.target.checked && list && !list.querySelector('[data-group-card]')) {
+        const groupField = group.fields.find((item) => item.key === 'groupRules');
+        if (groupField) list.insertAdjacentHTML('afterbegin', groupCardHtml(groupField, {}, 0, false));
+      }
+    }
+    if (event.target.matches('.switch input')) {
+      const text = event.target.parentElement?.querySelector('span');
+      if (text) text.textContent = event.target.checked ? '已开启' : '已关闭';
+    }
+  };
 }
 
 async function saveMainGroup(group) {
   const values = {};
+  const form = $('#mainSchemaForm');
   for (const field of group.fields) {
+    if (field.key === 'groupRules' && field.itemFields?.length) {
+      values[field.key] = collectGroupRules(field, form);
+      continue;
+    }
+    if (field.list) {
+      values[field.key] = collectList(form.querySelector(`[data-list-key="${field.key}"]`), field);
+      continue;
+    }
     const input = $(`[data-key="${field.key}"]`);
     if (!input) continue;
     if (field.type === 'boolean') values[field.key] = !!input.checked;
