@@ -350,24 +350,40 @@ function renderMainGroup(index) {
   form.innerHTML = `<div class="form-head"><div><h2>${group.title}</h2><p>${group.fields.length} 个字段 · 与 Koishi 配置页同源</p></div><span class="status ok">运行中</span></div>`
     + group.fields.map((field) => {
       const value = mainSchema.values[field.key] ?? field.default;
+      const esc = (text) => String(text == null ? '' : text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
       let control = '';
       if (field.type === 'boolean') {
-        control = `<input type="checkbox" data-key="${field.key}" data-kind="boolean" ${value ? 'checked' : ''} />`;
+        control = `<label class="switch"><input type="checkbox" data-key="${field.key}" data-kind="boolean" ${value ? 'checked' : ''} /><i></i><span>${value ? '已开启' : '已关闭'}</span></label>`;
       } else if (field.type === 'union') {
         const options = (field.options.length ? field.options : [String(value || '')]).map((opt) => `<option ${String(value) === opt ? 'selected' : ''}>${opt}</option>`).join('');
         control = `<select data-key="${field.key}" data-kind="string">${options}</select>`;
       } else if (field.type === 'number') {
         control = `<input type="number" data-key="${field.key}" data-kind="number" value="${value ?? field.default ?? 0}" />`;
       } else if (field.json) {
-        control = `<textarea rows="4" data-key="${field.key}" data-kind="json">${JSON.stringify(value ?? field.default ?? (field.type === 'array' ? [] : {}), null, 2)}</textarea>`;
+        control = `<textarea rows="5" class="json-input" data-key="${field.key}" data-kind="json">${esc(JSON.stringify(value ?? field.default ?? (field.type === 'array' ? [] : {}), null, 2))}</textarea>`;
+      } else if (field.long) {
+        control = `<textarea rows="7" data-key="${field.key}" data-kind="string">${esc(value ?? field.default ?? '')}</textarea>`;
       } else {
-        control = `<input ${field.sensitive ? 'type="password"' : ''} data-key="${field.key}" data-kind="string" value="${String(value ?? field.default ?? '').replace(/"/g, '&quot;')}" />`;
+        control = `<input ${field.sensitive ? 'type="password"' : ''} data-key="${field.key}" data-kind="string" value="${esc(value ?? field.default ?? '')}" />`;
       }
-      return `<div class="schema-field"><label class="field"><span>${field.key}</span>${control}</label><p class="form-hint">${field.description || ''}</p></div>`;
+      return `<div class="schema-field ${field.long ? 'long' : ''}">
+        <div class="schema-field-info">
+          <div class="schema-field-title">${esc(field.label || field.key)}</div>
+          <p class="schema-field-desc">${esc(field.description || '')}</p>
+          <code class="schema-field-key">${field.key}</code>
+        </div>
+        <div class="schema-field-control">${control}</div>
+      </div>`;
     }).join('')
     + `<div class="form-foot"><span>保存只改本组字段；写前备份 koishi.yml，重启后生效</span></div>`;
   const save = $('#saveMainSchemaGroup');
   if (save) save.onclick = () => saveMainGroup(group);
+  $$('#mainSchemaForm .switch input').forEach((input) => {
+    input.addEventListener('change', () => {
+      const text = input.parentElement?.querySelector('span');
+      if (text) text.textContent = input.checked ? '已开启' : '已关闭';
+    });
+  });
 }
 
 async function saveMainGroup(group) {
