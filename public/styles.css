@@ -62,7 +62,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .icon-btn:hover { background: rgba(255,255,255,.06); color: #fff; }
 
 /* main */
-.main { min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+.main { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); overflow: hidden; }
 .topbar { height: 64px; flex: 0 0 64px; display: flex; align-items: center; justify-content: space-between; padding: 0 28px; background: rgba(255,255,255,.82); border-bottom: 1px solid var(--line); backdrop-filter: blur(12px); }
 .crumb { display: flex; align-items: center; gap: 9px; font-size: 13px; }
 .crumb-muted { color: #9aa6b7; }
@@ -77,7 +77,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .pill.online { color: #17845b; background: #e8f7f0; }
 .pill.online i { width: 6px; height: 6px; background: #21b47b; border-radius: 50%; }
 .top-actions .icon-btn { color: #7d8ba1; background: #fff; border: 1px solid var(--line); font-size: 15px; }
-.content { flex: 1; overflow: auto; padding: 26px 28px 34px; }
+.content { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 26px 28px 34px; }
 .page { display: none; animation: fade .18s ease; }
 .page.active { display: block; }
 @keyframes fade { from { opacity: .2; transform: translateY(3px); } to { opacity: 1; transform: none; } }

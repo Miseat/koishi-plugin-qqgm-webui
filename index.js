@@ -114,7 +114,7 @@ function apply(ctx, config) {
   ctx.server.get(`${route}/api/health`, (koa) => json(koa, {
     ok: true,
     name,
-    version: '0.2.15',
+    version: '0.2.16',
     route,
     tokenRequired: !!config.token,
     remoteAllowed: !!config.allowRemote,
