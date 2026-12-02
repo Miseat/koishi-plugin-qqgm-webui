@@ -3,11 +3,7 @@ const titles = {
   plugins: ['插件', '自动扫描 koishi.yml 与 node_modules，只显示附属插件'],
   monitor: ['监控', '总失败率与分群失败率；延迟按回复消息拆阶段'],
   memory: ['记忆库', '默认 MD；安装 qqgm-memory 后可切换 SQLite'],
-  'main-group': ['群管', '主插件 · 命令、权限、入群与撤回'],
-  'main-ai': ['AI 回复', '主插件 · 触发、上下文、模型与人设'],
-  'main-moderation': ['自动管控', '主插件 · 复读、广告、刷屏、入群审核'],
-  'main-words': ['违禁词', '主插件 · 词库、正则与命中动作'],
-  'main-all': ['主插件配置', '自动读取主插件 Schema · 全部功能分组'],
+  'main-schema': ['主插件配置', '按主插件 Schema 分组，每组独立页面'],
   config: ['附属配置', '所有附属插件都在这里；未安装的也会显示，可一键安装'],
   logs: ['日志', '实时事件 + 文件日志；默认只保留最近 2000 行'],
 };
@@ -305,14 +301,25 @@ function tokenQuery() {
   return token ? `?token=${encodeURIComponent(token)}` : '';
 }
 
+function openMainGroup(index) {
+  if (!mainSchema || !mainSchema.groups[index]) return;
+  go('main-schema');
+  renderMainGroup(index);
+}
+
 function renderMainGroup(index) {
   if (!mainSchema || !mainSchema.groups[index]) return;
   activeMainGroup = index;
-  $$('#mainSchemaNav .config-plugin').forEach((btn, i) => btn.classList.toggle('active', i === index));
   const group = mainSchema.groups[index];
   const form = $('#mainSchemaForm');
   if (!form) return;
-  form.innerHTML = `<div class="form-head"><div><h2>${group.title}</h2><p>${group.fields.length} 个字段 · 主插件 Schema</p></div><span class="status ok">运行中</span></div>`
+  const title = $('#mainSchemaTitle');
+  const subtitle = $('#mainSchemaSubtitle');
+  if (title) title.textContent = group.title;
+  if (subtitle) subtitle.textContent = `主插件 · ${group.fields.length} 项 · 来自 Schema`;
+  $('#pageTitle').textContent = group.title;
+  $$('#mainSchemaSubnav .nav-sub').forEach((btn, i) => btn.classList.toggle('active', i === index));
+  form.innerHTML = `<div class="form-head"><div><h2>${group.title}</h2><p>${group.fields.length} 个字段 · 与 Koishi 配置页同源</p></div><span class="status ok">运行中</span></div>`
     + group.fields.map((field) => {
       const value = mainSchema.values[field.key] ?? field.default;
       let control = '';
@@ -330,8 +337,9 @@ function renderMainGroup(index) {
       }
       return `<div class="schema-field"><label class="field"><span>${field.key}</span>${control}</label><p class="form-hint">${field.description || ''}</p></div>`;
     }).join('')
-    + `<div class="form-foot"><span>保存只改当前组字段；写前备份 koishi.yml</span><div><button class="btn primary" id="saveMainGroup">保存本组</button></div></div>`;
-  $('#saveMainGroup')?.addEventListener('click', () => saveMainGroup(group));
+    + `<div class="form-foot"><span>保存只改本组字段；写前备份 koishi.yml，重启后生效</span></div>`;
+  const save = $('#saveMainSchemaGroup');
+  if (save) save.onclick = () => saveMainGroup(group);
 }
 
 async function saveMainGroup(group) {
@@ -369,10 +377,16 @@ async function initMainSchema() {
       $('#mainSchemaForm').innerHTML = '<div class="schema-loading">未找到主插件 Config Schema</div>';
       return;
     }
-    $('#mainSchemaNav').innerHTML = '<div class="config-group-label">主插件分组</div>'
-      + mainSchema.groups.map((group, index) => `<button class="config-plugin ${index === 0 ? 'active' : ''}" data-main-group="${index}"><span class="plugin-ico slate">${index + 1}</span><div><b>${group.title}</b><small>${group.fields.length} 项</small></div></button>`).join('');
-    $$('#mainSchemaNav .config-plugin').forEach((btn) => btn.addEventListener('click', () => renderMainGroup(Number(btn.dataset.mainGroup))));
-    renderMainGroup(0);
+    const subnav = $('#mainSchemaSubnav');
+    if (subnav) {
+      subnav.innerHTML = mainSchema.groups.map((group, index) => `<button class="nav-sub" data-main-group="${index}">${group.title}<span class="sub-count">${group.fields.length}</span></button>`).join('');
+      $$('#mainSchemaSubnav .nav-sub').forEach((btn) => btn.addEventListener('click', () => openMainGroup(Number(btn.dataset.mainGroup))));
+    }
+    const params = new URLSearchParams(location.search);
+    const groupParam = Number(params.get('group'));
+    if (document.querySelector('#page-main-schema.active')) {
+      openMainGroup(Number.isInteger(groupParam) && groupParam >= 0 && groupParam < mainSchema.groups.length ? groupParam : 0);
+    }
   } catch { /* leave loading */ }
 }
 initMainSchema();

@@ -35,7 +35,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .brand-text span { font-size: 9px; letter-spacing: .22em; color: #7d8ca5; margin-top: 4px; }
 .nav { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; overflow: auto; padding-right: 2px; padding-bottom: 74px; }
 .nav-section { font-size: 9px; letter-spacing: .16em; color: #61728c; margin: 16px 12px 4px; text-transform: uppercase; }
-.nav-sub { text-align: left; padding: 7px 12px 7px 44px; border-radius: 8px; font-size: 12px; color: #8493aa; position: relative; }
+.nav-sub { display: flex; align-items: center; justify-content: space-between; text-align: left; padding: 7px 12px 7px 44px; border-radius: 8px; font-size: 12px; color: #8493aa; position: relative; }
+.sub-count { font-size: 9px; color: #566b89; background: rgba(255,255,255,.04); border-radius: 8px; padding: 1px 5px; }
 .nav-sub::before { content: ""; position: absolute; left: 24px; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: #33445e; }
 .nav-sub:hover { color: #e8eefb; background: rgba(255,255,255,.04); }
 .nav-sub.active { color: #9db9f5; background: rgba(79,125,243,.1); }

@@ -37,11 +37,7 @@
           <span class="nav-badge">128</span>
         </button>
         <div class="nav-section">主插件</div>
-        <button class="nav-sub" data-page="main-group">群管</button>
-        <button class="nav-sub" data-page="main-ai">AI 回复</button>
-        <button class="nav-sub" data-page="main-moderation">自动管控</button>
-        <button class="nav-sub" data-page="main-words">违禁词</button>
-        <button class="nav-sub" data-page="main-all">完整配置</button>
+        <div class="main-schema-subnav" id="mainSchemaSubnav"></div>
         <button class="nav-item" data-page="config">
           <svg viewBox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 0 12 8.5a3.5 3.5 0 0 0 0 7Zm8-3.5c0-.6-.06-1.16-.18-1.7l2.02-1.58-2-3.46-2.38.96a8.2 8.2 0 0 0-2.94-1.7L14.2 2h-4.4l-.32 2.52a8.2 8.2 0 0 0-2.94 1.7L4.16 5.26l-2 3.46 2.02 1.58A8.6 8.6 0 0 0 4 12c0 .6.06 1.16.18 1.7l-2.02 1.58 2 3.46 2.38-.96a8.2 8.2 0 0 0 2.94 1.7L9.8 22h4.4l.32-2.52a8.2 8.2 0 0 0 2.94-1.7l2.38.96 2-3.46-2.02-1.58c.12-.54.18-1.1.18-1.7Z"/></svg>
           <span>附属配置</span>
@@ -353,124 +349,9 @@
           </div>
         </section>
 
-        <section class="page" id="page-main-all">
-          <div class="page-head"><div><h1>主插件配置</h1><p>自动读取主插件 Schema · 全部功能分组</p></div><button class="btn primary" id="saveMainAll">保存当前组</button></div>
-          <div class="config-layout">
-            <aside class="card config-nav" id="mainSchemaNav"><div class="schema-loading">读取 Schema…</div></aside>
-            <div class="card config-form" id="mainSchemaForm"><div class="schema-loading">读取配置…</div></div>
-          </div>
-        </section>
-
-        <section class="page" id="page-main-group">
-          <div class="page-head"><div><h1>群管</h1><p>主插件 · 命令、权限、入群与撤回</p></div><button class="btn primary" data-toast="群管配置已保存（原型）">保存群管配置</button></div>
-          <div class="config-layout">
-            <aside class="card config-nav main-nav">
-              <button class="config-plugin active" data-nav="main-group"><span class="plugin-ico slate">G</span><div><b>群管</b><small>命令/权限</small></div></button>
-              <button class="config-plugin" data-nav="main-ai"><span class="plugin-ico blue">A</span><div><b>AI 回复</b><small>触发/模型</small></div></button>
-              <button class="config-plugin" data-nav="main-moderation"><span class="plugin-ico orange">M</span><div><b>自动管控</b><small>复读/广告</small></div></button>
-              <button class="config-plugin" data-nav="main-words"><span class="plugin-ico purple">W</span><div><b>违禁词</b><small>词库/动作</small></div></button>
-            </aside>
-            <div class="card config-form">
-              <div class="form-head"><div><h2>群管</h2><p>@nestim/koishi-plugin-qq-group-manager · v1.6.0</p></div><span class="status ok">运行中</span></div>
-              <div class="form-section"><h3>基础</h3>
-                <label class="field"><span>命令前缀</span><input value="[bot]" /></label>
-                <label class="field"><span>启用群管</span><input type="checkbox" checked /></label>
-                <label class="field"><span>入群欢迎语</span><input value="欢迎新朋友，先看群规～" /></label>
-              </div>
-              <div class="form-section"><h3>权限</h3>
-                <label class="field"><span>管理员角色</span><input value="owner, admin" /></label>
-                <label class="field"><span>允许调试的用户 ID</span><input placeholder="逗号分隔" /></label>
-              </div>
-              <div class="form-section"><h3>默认动作</h3>
-                <div class="field-row"><label class="field"><span>默认禁言（秒）</span><input type="number" value="600" /></label><label class="field"><span>撤回违规消息</span><input type="checkbox" checked /></label></div>
-              </div>
-              <div class="form-foot"><span>只影响群管模块</span><div><button class="btn ghost" data-toast="已还原（原型）">还原</button><button class="btn primary" data-toast="群管配置已保存（原型）">保存</button></div></div>
-            </div>
-          </div>
-        </section>
-
-        <section class="page" id="page-main-ai">
-          <div class="page-head"><div><h1>AI 回复</h1><p>主插件 · 触发、上下文、模型与人设</p></div><button class="btn primary" data-toast="AI 配置已保存（原型）">保存 AI 配置</button></div>
-          <div class="config-layout">
-            <aside class="card config-nav main-nav">
-              <button class="config-plugin" data-nav="main-group"><span class="plugin-ico slate">G</span><div><b>群管</b><small>命令/权限</small></div></button>
-              <button class="config-plugin active" data-nav="main-ai"><span class="plugin-ico blue">A</span><div><b>AI 回复</b><small>触发/模型</small></div></button>
-              <button class="config-plugin" data-nav="main-moderation"><span class="plugin-ico orange">M</span><div><b>自动管控</b><small>复读/广告</small></div></button>
-              <button class="config-plugin" data-nav="main-words"><span class="plugin-ico purple">W</span><div><b>违禁词</b><small>词库/动作</small></div></button>
-            </aside>
-            <div class="card config-form">
-              <div class="form-head"><div><h2>AI 回复</h2><p>@nestim/koishi-plugin-qq-group-manager · v1.6.0</p></div><span class="status ok">运行中</span></div>
-              <div class="form-section"><h3>触发</h3>
-                <label class="field"><span>启用 AI 回复</span><input type="checkbox" checked /></label>
-                <label class="field"><span>回复模式</span><select><option>hybrid（点名 + 概率）</option><option>mention（仅点名）</option><option>probability（仅概率）</option></select></label>
-                <div class="field-row"><label class="field"><span>消息阈值</span><input type="number" value="15" /></label><label class="field"><span>随机概率</span><input type="number" value="0.08" step="0.01" /></label></div>
-              </div>
-              <div class="form-section"><h3>上下文</h3>
-                <div class="field-row"><label class="field"><span>上下文条数</span><input type="number" value="40" /></label><label class="field"><span>最大回复字数</span><input type="number" value="120" /></label></div>
-                <label class="field"><span>记忆库参与 AI</span><input type="checkbox" checked /></label>
-              </div>
-              <div class="form-section"><h3>模型</h3>
-                <label class="field"><span>模型</span><input value="deepseek-chat" /></label>
-                <label class="field"><span>温度</span><input type="number" value="0.8" step="0.1" /></label>
-                <label class="field"><span>API Base URL</span><input value="https://api.deepseek.com" /></label>
-              </div>
-              <div class="form-foot"><span>密钥只显示掩码，不在此回传</span><div><button class="btn ghost" data-toast="已还原（原型）">还原</button><button class="btn primary" data-toast="AI 配置已保存（原型）">保存</button></div></div>
-            </div>
-          </div>
-        </section>
-
-        <section class="page" id="page-main-moderation">
-          <div class="page-head"><div><h1>自动管控</h1><p>主插件 · 复读、广告、刷屏、入群审核</p></div><button class="btn primary" data-toast="管控配置已保存（原型）">保存管控配置</button></div>
-          <div class="config-layout">
-            <aside class="card config-nav main-nav">
-              <button class="config-plugin" data-nav="main-group"><span class="plugin-ico slate">G</span><div><b>群管</b><small>命令/权限</small></div></button>
-              <button class="config-plugin" data-nav="main-ai"><span class="plugin-ico blue">A</span><div><b>AI 回复</b><small>触发/模型</small></div></button>
-              <button class="config-plugin active" data-nav="main-moderation"><span class="plugin-ico orange">M</span><div><b>自动管控</b><small>复读/广告</small></div></button>
-              <button class="config-plugin" data-nav="main-words"><span class="plugin-ico purple">W</span><div><b>违禁词</b><small>词库/动作</small></div></button>
-            </aside>
-            <div class="card config-form">
-              <div class="form-head"><div><h2>自动管控</h2><p>@nestim/koishi-plugin-qq-group-manager · v1.6.0</p></div><span class="status ok">运行中</span></div>
-              <div class="form-section"><h3>群内行为</h3>
-                <label class="field"><span>复读检测</span><input type="checkbox" checked /></label>
-                <label class="field"><span>刷屏检测</span><input type="checkbox" checked /></label>
-                <label class="field"><span>广告/链接检测</span><input type="checkbox" checked /></label>
-                <div class="field-row"><label class="field"><span>刷屏阈值（条/10s）</span><input type="number" value="6" /></label><label class="field"><span>违规禁言（秒）</span><input type="number" value="600" /></label></div>
-              </div>
-              <div class="form-section"><h3>入群审核</h3>
-                <label class="field"><span>入群验证</span><select><option>数字验证码</option><option>关闭</option></select></label>
-                <label class="field"><span>超时自动拒绝（秒）</span><input type="number" value="120" /></label>
-                <label class="field"><span>黑名单自动拒绝</span><input type="checkbox" checked /></label>
-              </div>
-              <div class="form-foot"><span>管控动作会记录到违规日志</span><div><button class="btn ghost" data-toast="已还原（原型）">还原</button><button class="btn primary" data-toast="管控配置已保存（原型）">保存</button></div></div>
-            </div>
-          </div>
-        </section>
-
-        <section class="page" id="page-main-words">
-          <div class="page-head"><div><h1>违禁词</h1><p>主插件 · 词库、正则与命中动作</p></div><button class="btn primary" data-toast="词库已保存（原型）">保存词库</button></div>
-          <div class="config-layout">
-            <aside class="card config-nav main-nav">
-              <button class="config-plugin" data-nav="main-group"><span class="plugin-ico slate">G</span><div><b>群管</b><small>命令/权限</small></div></button>
-              <button class="config-plugin" data-nav="main-ai"><span class="plugin-ico blue">A</span><div><b>AI 回复</b><small>触发/模型</small></div></button>
-              <button class="config-plugin" data-nav="main-moderation"><span class="plugin-ico orange">M</span><div><b>自动管控</b><small>复读/广告</small></div></button>
-              <button class="config-plugin active" data-nav="main-words"><span class="plugin-ico purple">W</span><div><b>违禁词</b><small>词库/动作</small></div></button>
-            </aside>
-            <div class="card config-form">
-              <div class="form-head"><div><h2>违禁词</h2><p>@nestim/koishi-plugin-qq-group-manager · v1.6.0</p></div><span class="status ok">运行中</span></div>
-              <div class="form-section"><h3>词库</h3>
-                <label class="field"><span>启用违禁词</span><input type="checkbox" checked /></label>
-                <label class="field"><span>匹配方式</span><select><option>包含关键词</option><option>正则表达式</option></select></label>
-                <label class="field"><span>命中动作</span><select><option>撤回 + 警告</option><option>撤回 + 禁言</option><option>仅记录</option></select></label>
-                <label class="field"><span>词条</span><textarea rows="4" placeholder="每行一个，例如：广告、加群、代练">广告
-加群
-代练</textarea></label>
-              </div>
-              <div class="form-section"><h3>当前词条</h3>
-                <div class="word-list"><span>广告 <button>×</button></span><span>加群 <button>×</button></span><span>代练 <button>×</button></span><span>刷单 <button>×</button></span><span>外挂 <button>×</button></span></div>
-              </div>
-              <div class="form-foot"><span>按群生效，支持导入/导出</span><div><button class="btn ghost" data-toast="已还原（原型）">还原</button><button class="btn primary" data-toast="词库已保存（原型）">保存</button></div></div>
-            </div>
-          </div>
+        <section class="page" id="page-main-schema">
+          <div class="page-head"><div><h1 id="mainSchemaTitle">主插件配置</h1><p id="mainSchemaSubtitle">按主插件 Schema 分组，每组独立页面</p></div><button class="btn primary" id="saveMainSchemaGroup">保存本组</button></div>
+          <div class="card config-form" id="mainSchemaForm"><div class="schema-loading">读取 Schema…</div></div>
         </section>
 
         <section class="page" id="page-config">
