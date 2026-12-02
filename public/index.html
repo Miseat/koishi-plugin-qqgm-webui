@@ -37,7 +37,7 @@
           <span class="nav-badge">128</span>
         </button>
         <div class="nav-section">主插件</div>
-        <div class="main-schema-subnav" id="mainSchemaSubnav"></div>
+        <button class="nav-sub" data-page="main-schema">主插件配置</button>
         <button class="nav-item" data-page="config">
           <svg viewBox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 0 12 8.5a3.5 3.5 0 0 0 0 7Zm8-3.5c0-.6-.06-1.16-.18-1.7l2.02-1.58-2-3.46-2.38.96a8.2 8.2 0 0 0-2.94-1.7L14.2 2h-4.4l-.32 2.52a8.2 8.2 0 0 0-2.94 1.7L4.16 5.26l-2 3.46 2.02 1.58A8.6 8.6 0 0 0 4 12c0 .6.06 1.16.18 1.7l-2.02 1.58 2 3.46 2.38-.96a8.2 8.2 0 0 0 2.94 1.7L9.8 22h4.4l.32-2.52a8.2 8.2 0 0 0 2.94-1.7l2.38.96 2-3.46-2.02-1.58c.12-.54.18-1.1.18-1.7Z"/></svg>
           <span>附属配置</span>
@@ -350,8 +350,11 @@
         </section>
 
         <section class="page" id="page-main-schema">
-          <div class="page-head"><div><h1 id="mainSchemaTitle">主插件配置</h1><p id="mainSchemaSubtitle">按主插件 Schema 分组，每组独立页面</p></div><button class="btn primary" id="saveMainSchemaGroup">保存本组</button></div>
-          <div class="card config-form" id="mainSchemaForm"><div class="schema-loading">读取 Schema…</div></div>
+          <div class="page-head"><div><h1>主插件配置</h1><p>按主插件 Schema 分组，左侧选组、右侧配置；和附属配置同一套布局</p></div><button class="btn primary" id="saveMainSchemaGroup">保存本组</button></div>
+          <div class="config-layout">
+            <aside class="card config-nav" id="mainSchemaNav"><div class="schema-loading">读取 Schema…</div></aside>
+            <div class="card config-form" id="mainSchemaForm"><div class="schema-loading">读取配置…</div></div>
+          </div>
         </section>
 
         <section class="page" id="page-config">

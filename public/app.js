@@ -37,7 +37,11 @@ function go(page) {
 }
 
 $$('.nav-item').forEach((item) => item.addEventListener('click', () => go(item.dataset.page)));
-$$('.nav-sub').forEach((item) => item.addEventListener('click', () => go(item.dataset.page)));
+$$('.nav-sub').forEach((item) => item.addEventListener('click', () => {
+  const page = item.dataset.page;
+  go(page);
+  if (page === 'main-schema' && mainSchema) openMainGroup(activeMainGroup || 0);
+}));
 $$('[data-nav]').forEach((item) => item.addEventListener('click', (event) => {
   event.preventDefault();
   go(item.dataset.nav);
@@ -330,8 +334,6 @@ function tokenQuery() {
 }
 
 function openMainGroup(index) {
-  if (!mainSchema || !mainSchema.groups[index]) return;
-  go('main-schema');
   renderMainGroup(index);
 }
 
@@ -341,12 +343,7 @@ function renderMainGroup(index) {
   const group = mainSchema.groups[index];
   const form = $('#mainSchemaForm');
   if (!form) return;
-  const title = $('#mainSchemaTitle');
-  const subtitle = $('#mainSchemaSubtitle');
-  if (title) title.textContent = group.title;
-  if (subtitle) subtitle.textContent = `主插件 · ${group.fields.length} 项 · 来自 Schema`;
-  $('#pageTitle').textContent = group.title;
-  $$('#mainSchemaSubnav .nav-sub').forEach((btn, i) => btn.classList.toggle('active', i === index));
+  $$('#mainSchemaNav .config-plugin').forEach((btn, i) => btn.classList.toggle('active', i === index));
   form.innerHTML = `<div class="form-head"><div><h2>${group.title}</h2><p>${group.fields.length} 个字段 · 与 Koishi 配置页同源</p></div><span class="status ok">运行中</span></div>`
     + group.fields.map((field) => {
       const value = mainSchema.values[field.key] ?? field.default;
@@ -421,10 +418,11 @@ async function initMainSchema() {
       $('#mainSchemaForm').innerHTML = '<div class="schema-loading">未找到主插件 Config Schema</div>';
       return;
     }
-    const subnav = $('#mainSchemaSubnav');
-    if (subnav) {
-      subnav.innerHTML = mainSchema.groups.map((group, index) => `<button class="nav-sub" data-main-group="${index}">${group.title}<span class="sub-count">${group.fields.length}</span></button>`).join('');
-      $$('#mainSchemaSubnav .nav-sub').forEach((btn) => btn.addEventListener('click', () => openMainGroup(Number(btn.dataset.mainGroup))));
+    const nav = $('#mainSchemaNav');
+    if (nav) {
+      nav.innerHTML = '<div class="config-group-label">配置分组</div>'
+        + mainSchema.groups.map((group, index) => `<button class="config-plugin ${index === 0 ? 'active' : ''}" data-main-group="${index}"><span class="plugin-ico slate">${index + 1}</span><div><b>${group.title}</b><small>${group.fields.length} 项</small></div></button>`).join('');
+      $$('#mainSchemaNav .config-plugin').forEach((btn) => btn.addEventListener('click', () => openMainGroup(Number(btn.dataset.mainGroup))));
     }
     const params = new URLSearchParams(location.search);
     const groupParam = Number(params.get('group'));
