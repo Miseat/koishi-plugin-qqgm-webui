@@ -126,6 +126,18 @@ async function initMemoryData() {
     if (!data || !data.installed) return;
     const badge = $('.nav-badge');
     if (badge) badge.textContent = String(data.total || 0);
+    const migrateBtn = $('#migrateMemory');
+    const switchBtn = $('#switchMd');
+    if (migrateBtn) migrateBtn.hidden = !data.needsMigration;
+    if (switchBtn) switchBtn.hidden = !data.useSqlite;
+    const note = $('#memoryBackend');
+    if (note) {
+      note.innerHTML = data.useSqlite
+        ? '当前使用 SQLite；修改前会备份 <code>koishi.yml</code>，旧 MD 文件保留可回滚。'
+        : (data.needsMigration
+          ? `当前使用 MD，识别到 ${data.md?.total || 0} 条旧记忆、${data.md?.files?.length || 0} 个文件。迁移会导入 SQLite 并切换后端，迁移前不改 MD。`
+          : '默认使用 MD；没有识别到旧记忆文件。');
+    }
     const scopes = $('#memoryScopes');
     if (scopes) {
       const scopeButtons = [`<h3>范围</h3><button class="scope active"><span>全部</span><b>${data.total || 0}</b></button>`];
@@ -158,6 +170,41 @@ async function initMemoryData() {
   } catch { /* 文件预览保留 mock */ }
 }
 initMemoryData();
+
+async function memoryPost(path, body) {
+  const token = new URLSearchParams(location.search).get('token') || '';
+  const res = await fetch(`${path}${token ? `?token=${encodeURIComponent(token)}` : ''}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  const data = await res.json();
+  if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+$('#migrateMemory')?.addEventListener('click', async () => {
+  if (!confirm('把 Memory_*.md 导入 SQLite，并把主插件后端切到 sqlite？\\n\\n会先备份 koishi.yml，MD 文件不改。')) return;
+  try {
+    showToast('正在迁移…');
+    const data = await memoryPost('api/memory/migrate', { switchBackend: true });
+    showToast(`迁移 ${data.imported} 条，已切换；重启后生效`);
+    setTimeout(() => location.reload(), 1800);
+  } catch (error) {
+    showToast(`迁移失败：${String(error.message || error)}`);
+  }
+});
+
+$('#switchMd')?.addEventListener('click', async () => {
+  if (!confirm('把主插件记忆后端切回 md？SQLite 数据不会删除，可随时切回。')) return;
+  try {
+    await memoryPost('api/config/memory', { backend: 'md' });
+    showToast('已切回 md，重启后生效');
+    setTimeout(() => location.reload(), 1500);
+  } catch (error) {
+    showToast(`切换失败：${String(error.message || error)}`);
+  }
+});
 
 async function installPackage(pkg) {
   const token = new URLSearchParams(location.search).get('token') || '';

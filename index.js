@@ -10,7 +10,16 @@ const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { Schema } = require('koishi');
 const { pluginList, monitor, memory } = require('./lib/data');
+const { readMemoryConfig, writeMemoryConfig } = require('./lib/config');
+const { scan: scanMemoryMd, scopeOfFile } = require('./lib/memory-md');
 const run = promisify(execFile);
+
+async function readBody(koa) {
+  let raw = '';
+  for await (const chunk of koa.req) raw += chunk;
+  if (!raw) return {};
+  try { return JSON.parse(raw); } catch { return {}; }
+}
 
 const name = 'qqgm-webui';
 const inject = ['server'];
@@ -98,7 +107,7 @@ function apply(ctx, config) {
   ctx.server.get(`${route}/api/health`, (koa) => json(koa, {
     ok: true,
     name,
-    version: '0.2.12',
+    version: '0.2.13',
     route,
     tokenRequired: !!config.token,
     remoteAllowed: !!config.allowRemote,
@@ -120,6 +129,75 @@ function apply(ctx, config) {
       query: koa.query.q || '',
       limit: koa.query.limit || 50,
     }));
+  });
+
+  ctx.server.get(`${route}/api/memory/config`, (koa) => {
+    const cfg = readMemoryConfig(ctx);
+    const md = scanMemoryMd(ctx.baseDir || process.cwd());
+    json(koa, { ...cfg, md: { files: md.files, total: md.entries.length } });
+  });
+
+  ctx.server.post(`${route}/api/config/memory`, async (koa) => {
+    if (!guard(koa)) return;
+    const body = await readBody(koa);
+    const backend = String(body.backend || '');
+    const dbFile = String(body.dbFile || readMemoryConfig(ctx).dbFile);
+    try {
+      const result = writeMemoryConfig(ctx, { backend, dbFile });
+      json(koa, { ok: true, ...result, restartRequired: true });
+    } catch (error) {
+      koa.status = 400;
+      koa.body = { ok: false, error: String(error && error.message || error) };
+    }
+  });
+
+  ctx.server.post(`${route}/api/memory/migrate`, async (koa) => {
+    if (!guard(koa)) return;
+    const body = await readBody(koa);
+    const cfg = readMemoryConfig(ctx);
+    const dbFile = String(body.dbFile || cfg.dbFile || 'data/qqgm-memory.sqlite');
+    const abs = path.resolve(ctx.baseDir || process.cwd(), dbFile);
+    let Store;
+    try {
+      Store = require('@nestim/koishi-plugin-qqgm-memory/lib/store').SqliteMemoryStore;
+    } catch {
+      koa.status = 501;
+      koa.body = { ok: false, error: '请先安装 qqgm-memory' };
+      return;
+    }
+    const md = scanMemoryMd(ctx.baseDir || process.cwd());
+    if (!md.entries.length) {
+      koa.status = 400;
+      koa.body = { ok: false, error: '没有找到 Memory_*.md' };
+      return;
+    }
+    let store;
+    try {
+      store = new Store(abs);
+      for (const file of md.files) {
+        const content = fs.readFileSync(path.join(ctx.baseDir || process.cwd(), file.file), 'utf8');
+        store.replaceFromMarkdown({ kind: file.kind, id: file.id }, content);
+      }
+      const stats = store.stats();
+      store.close();
+      let configResult = null;
+      if (body.switchBackend !== false) {
+        configResult = writeMemoryConfig(ctx, { backend: 'sqlite', dbFile });
+      }
+      json(koa, {
+        ok: true,
+        imported: md.entries.length,
+        total: stats.total,
+        mdFiles: md.files.length,
+        switchBackend: !!configResult,
+        backup: configResult && configResult.backup,
+        restartRequired: !!configResult,
+      });
+    } catch (error) {
+      try { if (store) store.close(); } catch { /* ignore */ }
+      koa.status = 500;
+      koa.body = { ok: false, error: String(error && error.message || error) };
+    }
   });
 
   ctx.server.get(`${route}/api/logs`, (koa) => {
