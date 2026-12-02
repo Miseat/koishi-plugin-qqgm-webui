@@ -65,7 +65,7 @@ function setMonitorState(on) {
   const nav = $('.nav-item[data-page="monitor"]');
   if (nav) nav.classList.toggle('disabled', !on);
   const title = $('#pageTitle');
-  if (title) title.textContent = '总览';
+  if (title && $('#page-overview.active')) title.textContent = '总览';
 }
 const demoNoMonitor = $('#demoNoMonitor');
 const demoMonitor = $('#demoMonitor');
