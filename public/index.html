@@ -80,7 +80,7 @@
           <div id="overview-monitor">
           <div class="page-head">
             <div>
-              <h1>总览 <span class="proto-tag">原型</span></h1>
+              <h1>总览 <span class="proto-tag">只读</span></h1>
               <p>今天 12-02 · 数据来自 qqgm-monitor SQLite</p>
             </div>
             <div class="head-actions">
@@ -468,8 +468,7 @@
               <button class="config-plugin" data-config="chat"><span class="plugin-ico orange">S</span><div><b>qqgm-chat-style</b><small>聊天风格 · 已安装</small></div></button>
               <button class="config-plugin" data-config="private"><span class="plugin-ico purple">P</span><div><b>qqgm-private</b><small>私聊 · 已安装</small></div></button>
               <button class="config-plugin" data-config="webui"><span class="plugin-ico slate">W</span><div><b>qqgm-webui</b><small>本插件 · 已安装</small></div></button>
-              <div class="config-group-label">未安装</div>
-              <button class="config-plugin" data-config="memory"><span class="plugin-ico muted">R</span><div><b>qqgm-memory</b><small>记忆管理 · 未安装</small></div><span class="mini-badge">未安装</span></button>
+              <button class="config-plugin" data-config="memory"><span class="plugin-ico muted">R</span><div><b>qqgm-memory</b><small>记忆管理 · 已安装</small></div></button>
             </aside>
 
             <div class="card config-form">
@@ -531,18 +530,16 @@
               </div>
 
               <div class="side-panel" data-panel="memory">
-                <div class="empty-install">
-                  <div class="empty-icon">+</div>
-                  <h2>未安装插件</h2>
-                  <p><b>qqgm-memory</b> 还没有安装。<br />安装后可以在这里管理记忆库、切换 SQLite、迁移 MD 数据。</p>
-                  <div class="install-actions">
-                    <button class="btn primary" data-toast="一键安装（原型）：正式版会调用安装接口">一键安装</button>
-                    <a class="btn ghost" href="https://github.com/Miseat/koishi-plugin-qqgm-memory" target="_blank" rel="noreferrer">GitHub</a>
-                    <a class="btn ghost" href="https://www.npmjs.com/package/@nestim/koishi-plugin-qqgm-memory" target="_blank" rel="noreferrer">npm</a>
-                  </div>
-                  <code class="install-code">npm i @nestim/koishi-plugin-qqgm-memory</code>
-                  <p class="hint">主插件不用改；记忆库默认仍是 MD，装完后可自行切换。</p>
+                <div class="form-head"><div><h2>qqgm-memory</h2><p>@nestim/koishi-plugin-qqgm-memory · v1.0.0</p></div><span class="status ok">运行中</span></div>
+                <div class="form-section"><h3>数据库</h3>
+                  <label class="field"><span>SQLite 文件</span><input value="data/qqgm-memory.sqlite" /></label>
+                  <label class="field"><span>主插件记忆后端</span><input value="md（默认）" disabled /></label>
+                  <p class="hint">主插件当前是 MD。把主插件 <code>memoryBackend</code> 改为 <code>sqlite</code> 后，本插件才接管数据；迁移前先备份 MD。</p>
                 </div>
+                <div class="form-section"><h3>迁移</h3>
+                  <p class="hint">切到 SQLite 后执行 <code>memdb migrate</code> 导入 Memory_*.md；改回 md 可回滚。当前库 0 条。</p>
+                </div>
+                <div class="form-foot"><span>和主插件共用同一个 DB 文件</span><div><button class="btn ghost" data-toast="已还原（原型）">还原</button><button class="btn primary" data-toast="记忆配置已保存（原型）">保存</button></div></div>
               </div>
             </div>
           </div>
@@ -568,7 +565,7 @@
         <span><i class="pulse"></i> 127.0.0.1:5140/qqgm</span>
         <span>SQLite · WAL</span>
         <span>21 calls today</span>
-        <span class="right">Prototype · mock data</span>
+        <span class="right">只读数据 · SQLite</span>
       </footer>
     </main>
   </div>
