@@ -139,6 +139,24 @@ async function initMemoryData() {
 }
 initMemoryData();
 
+async function installPackage(pkg) {
+  const token = new URLSearchParams(location.search).get('token') || '';
+  showToast(`正在安装 ${pkg}…`);
+  try {
+    const res = await fetch(`api/install${token ? `?token=${encodeURIComponent(token)}` : ''}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ package: pkg }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    showToast('安装完成，重启/重载插件后生效');
+  } catch (error) {
+    showToast(`安装失败：${String(error.message || error)}`);
+  }
+}
+$('#installMonitor')?.addEventListener('click', () => installPackage('@nestim/koishi-plugin-qqgm-monitor'));
+
 // memory backend note
 const memoryNote = $('#memoryBackend');
 if (memoryNote) {

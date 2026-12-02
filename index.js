@@ -6,8 +6,11 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
 const { Schema } = require('koishi');
 const { pluginList, monitor, memory } = require('./lib/data');
+const run = promisify(execFile);
 
 const name = 'qqgm-webui';
 const inject = ['server'];
@@ -17,6 +20,7 @@ const Config = Schema.object({
   route: Schema.string().default('/qqgm').description('挂载路径，需以 / 开头。'),
   token: Schema.string().default('').description('访问令牌；公网必须设置。'),
   allowRemote: Schema.boolean().default(false).description('是否允许非本机访问。'),
+  allowInstall: Schema.boolean().default(true).description('允许一键安装 @nestim 附属插件（npm install）。'),
 });
 
 const TYPES = {
@@ -94,7 +98,7 @@ function apply(ctx, config) {
   ctx.server.get(`${route}/api/health`, (koa) => json(koa, {
     ok: true,
     name,
-    version: '0.2.8',
+    version: '0.2.9',
     route,
     tokenRequired: !!config.token,
     remoteAllowed: !!config.allowRemote,
@@ -128,10 +132,42 @@ function apply(ctx, config) {
   });
 
   // 写操作下一阶段：需要 token + 备份 + schema 校验。
-  ctx.server.post(`${route}/api/install`, (koa) => json(koa, {
-    ok: false,
-    error: 'prototype: install API not enabled',
-  }, 501));
+  ctx.server.post(`${route}/api/install`, async (koa) => {
+    if (!guard(koa)) return;
+    if (!config.allowInstall) {
+      koa.status = 403;
+      koa.body = { ok: false, error: 'install disabled' };
+      return;
+    }
+    let body = {};
+    try {
+      let raw = '';
+      for await (const chunk of koa.req) raw += chunk;
+      body = raw ? JSON.parse(raw) : {};
+    } catch { /* invalid body */ }
+    const pkg = String(body.package || '');
+    if (!/^@nestim\/koishi-plugin-[a-z0-9-]+$/.test(pkg)) {
+      koa.status = 400;
+      koa.body = { ok: false, error: 'only @nestim/koishi-plugin-* packages are allowed' };
+      return;
+    }
+    try {
+      const result = await run('npm', ['install', pkg, '--no-audit', '--no-fund'], {
+        cwd: ctx.baseDir || process.cwd(),
+        timeout: 120_000,
+        windowsHide: true,
+      });
+      koa.body = {
+        ok: true,
+        package: pkg,
+        restartRequired: true,
+        output: String(result.stdout || '').slice(-2000),
+      };
+    } catch (error) {
+      koa.status = 500;
+      koa.body = { ok: false, error: String(error && error.message || error) };
+    }
+  });
 
   logger.info(`WebUI 已挂载：${route}（token=${config.token ? '已设置' : '未设置'}）`);
 }
