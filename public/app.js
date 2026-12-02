@@ -92,6 +92,35 @@ async function initRealData() {
 }
 initRealData();
 
+async function initMemoryData() {
+  try {
+    const token = new URLSearchParams(location.search).get('token') || '';
+    const res = await fetch(`api/memory?limit=20${token ? `&token=${encodeURIComponent(token)}` : ''}`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data || !data.installed) return;
+    const badge = $('.nav-badge');
+    if (badge) badge.textContent = String(data.total || 0);
+    const list = $('#memoryList');
+    if (!list) return;
+    if (!data.items.length) {
+      list.innerHTML = '<div class="memory-empty"><b>还没有记忆</b><p>主插件当前使用 MD 后端，或 SQLite 里还没有数据。<br>切到 SQLite 并执行 <code>memdb migrate</code> 后会出现在这里。</p></div>';
+      return;
+    }
+    list.innerHTML = data.items.map((item) => `
+      <article class="memory-item">
+        <div class="memory-head">
+          <span class="tag ${item.scope_kind === 'private' ? 'private' : 'group'}">${item.scope_kind === 'group' ? '群' : item.scope_kind === 'private' ? '私聊' : '全局'} ${item.scope_id || ''}</span>
+          <span class="tag soft">${item.category || '未分类'}</span>
+          <time>${new Date(item.created_at).toLocaleString('zh-CN', { hour12: false })}</time>
+        </div>
+        <p>${String(item.content || '').replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))}</p>
+        <div class="memory-foot"><code>${item.label || '记忆'}</code><span>#${item.id}</span></div>
+      </article>`).join('');
+  } catch { /* 文件预览保留 mock */ }
+}
+initMemoryData();
+
 // memory backend note
 const memoryNote = $('#memoryBackend');
 if (memoryNote) {
