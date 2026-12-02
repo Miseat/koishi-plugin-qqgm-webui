@@ -126,6 +126,19 @@ async function initMemoryData() {
     if (!data || !data.installed) return;
     const badge = $('.nav-badge');
     if (badge) badge.textContent = String(data.total || 0);
+    const scopes = $('#memoryScopes');
+    if (scopes) {
+      const scopeButtons = [`<h3>范围</h3><button class="scope active"><span>全部</span><b>${data.total || 0}</b></button>`];
+      for (const item of data.scopes || []) {
+        const label = item.scope_kind === 'group' ? `群 ${item.scope_id}` : item.scope_kind === 'private' ? `私聊 ${item.scope_id}` : `全局 ${item.scope_id || ''}`;
+        scopeButtons.push(`<button class="scope"><span>${label}</span><b>${item.n}</b></button>`);
+      }
+      scopeButtons.push('<h3 class="mt">分类</h3>');
+      for (const item of data.categories || []) {
+        scopeButtons.push(`<button class="scope"><span>${item.category}</span><b>${item.n}</b></button>`);
+      }
+      scopes.innerHTML = scopeButtons.join('');
+    }
     const list = $('#memoryList');
     if (!list) return;
     if (!data.items.length) {

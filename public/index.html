@@ -319,13 +319,13 @@
           <div class="page-head">
             <div><h1>记忆库</h1><p>默认 MD；安装 qqgm-memory 后可切换 SQLite</p></div>
             <div class="head-actions">
-              <div class="segmented"><button class="active">MD</button><button data-toast="SQLite 需要安装 qqgm-memory；默认仍用 MD">SQLite（未安装）</button></div>
+              <div class="segmented"><button class="active">MD</button><button data-toast="SQLite 需要安装 qqgm-memory 并切换主插件后端">SQLite（需切换）</button></div>
               <button class="btn primary" data-toast="新增记忆（原型）">+ 新增</button>
             </div>
           </div>
           <div class="memory-note" id="memoryBackend">默认使用 MD，兼容现有记忆文件；安装数据库附属插件 <b>qqgm-memory</b> 后可切换 SQLite，迁移前会先备份。</div>
           <div class="memory-layout">
-            <aside class="card scope-list">
+            <aside class="card scope-list" id="memoryScopes">
               <h3>范围</h3>
               <button class="scope active"><span>全部</span><b>128</b></button>
               <button class="scope"><span>群 1103369527</span><b>86</b></button>
