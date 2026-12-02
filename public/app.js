@@ -117,6 +117,42 @@ initRealData();
 let memoryItems = [];
 let memoryState = null;
 
+function renderMemoryList(items) {
+  memoryItems = items || [];
+  const list = $('#memoryList');
+  if (!list) return;
+  if (!memoryItems.length) {
+    list.innerHTML = '<div class="memory-empty"><b>没有匹配的记忆</b><p>换个范围/分类，或先迁移 MD 到 SQLite。</p></div>';
+    return;
+  }
+  list.innerHTML = memoryItems.map((item, index) => `
+    <article class="memory-item" data-memory-index="${index}">
+      <div class="memory-head">
+        <span class="tag ${item.scope_kind === 'private' ? 'private' : 'group'}">${item.scope_kind === 'group' ? '群' : item.scope_kind === 'private' ? '私聊' : '全局'} ${item.scope_id || ''}</span>
+        <span class="tag soft">${item.category || '未分类'}</span>
+        <time>${new Date(item.created_at).toLocaleString('zh-CN', { hour12: false })}</time>
+      </div>
+      <p>${String(item.content || '').replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))}</p>
+      <div class="memory-foot"><code>${item.label || '记忆'}</code><span>#${item.id}</span><span class="memory-open">点击查看</span></div>
+    </article>`).join('');
+}
+
+async function filterMemory(scope, category, activeButton) {
+  const params = new URLSearchParams({ limit: '200' });
+  if (scope) params.set('scope', scope);
+  if (category) params.set('category', category);
+  const token = new URLSearchParams(location.search).get('token') || '';
+  if (token) params.set('token', token);
+  try {
+    const res = await fetch(`api/memory?${params}`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    renderMemoryList(data.items || []);
+    $$('#memoryScopes .scope').forEach((btn) => btn.classList.remove('active'));
+    if (activeButton) activeButton.classList.add('active');
+  } catch { showToast('筛选失败'); }
+}
+
 async function initMemoryData() {
   try {
     const token = new URLSearchParams(location.search).get('token') || '';
@@ -157,36 +193,28 @@ async function initMemoryData() {
     }
     const scopes = $('#memoryScopes');
     if (scopes) {
-      const scopeButtons = [`<h3>范围</h3><button class="scope active"><span>全部</span><b>${data.total || 0}</b></button>`];
+      const scopeButtons = [`<h3>范围</h3><button class="scope active" data-scope="" data-category=""><span>全部</span><b>${data.total || 0}</b></button>`];
       for (const item of data.scopes || []) {
         const label = item.scope_kind === 'group' ? `群 ${item.scope_id}` : item.scope_kind === 'private' ? `私聊 ${item.scope_id}` : `全局 ${item.scope_id || ''}`;
-        scopeButtons.push(`<button class="scope"><span>${label}</span><b>${item.n}</b></button>`);
+        scopeButtons.push(`<button class="scope" data-scope="${item.scope_kind}:${item.scope_id || ''}"><span>${label}</span><b>${item.n}</b></button>`);
       }
       scopeButtons.push('<h3 class="mt">分类</h3>');
       for (const item of data.categories || []) {
-        scopeButtons.push(`<button class="scope"><span>${item.category}</span><b>${item.n}</b></button>`);
+        scopeButtons.push(`<button class="scope" data-category="${String(item.category).replace(/"/g, '&quot;')}"><span>${item.category}</span><b>${item.n}</b></button>`);
       }
       scopes.innerHTML = scopeButtons.join('');
     }
-    const list = $('#memoryList');
-    if (!list) return;
-    if (!data.items.length) {
-      list.innerHTML = '<div class="memory-empty"><b>还没有记忆</b><p>主插件当前使用 MD 后端，或 SQLite 里还没有数据。<br>切到 SQLite 并执行 <code>memdb migrate</code> 后会出现在这里。</p></div>';
-      return;
-    }
-    list.innerHTML = data.items.map((item, index) => `
-      <article class="memory-item" data-memory-index="${index}">
-        <div class="memory-head">
-          <span class="tag ${item.scope_kind === 'private' ? 'private' : 'group'}">${item.scope_kind === 'group' ? '群' : item.scope_kind === 'private' ? '私聊' : '全局'} ${item.scope_id || ''}</span>
-          <span class="tag soft">${item.category || '未分类'}</span>
-          <time>${new Date(item.created_at).toLocaleString('zh-CN', { hour12: false })}</time>
-        </div>
-        <p>${String(item.content || '').replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))}</p>
-        <div class="memory-foot"><code>${item.label || '记忆'}</code><span>#${item.id}</span><span class="memory-open">点击查看</span></div>
-      </article>`).join('');
+    renderMemoryList(data.items);
   } catch { /* 文件预览保留 mock */ }
 }
 initMemoryData();
+
+$('#memoryScopes')?.addEventListener('click', (event) => {
+  const btn = event.target.closest('.scope');
+  if (!btn) return;
+  if (btn.dataset.scope === undefined && btn.dataset.category === undefined) return;
+  filterMemory(btn.dataset.scope || '', btn.dataset.category || '', btn).catch(() => {});
+});
 
 function memoryScopeLabel(item) {
   if (item.scope_kind === 'group') return `群 ${item.scope_id}`;

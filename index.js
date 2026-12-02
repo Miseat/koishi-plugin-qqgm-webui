@@ -115,7 +115,7 @@ function apply(ctx, config) {
   ctx.server.get(`${route}/api/health`, (koa) => json(koa, {
     ok: true,
     name,
-    version: '0.2.18',
+    version: '0.2.19',
     route,
     tokenRequired: !!config.token,
     remoteAllowed: !!config.allowRemote,
@@ -157,6 +157,7 @@ function apply(ctx, config) {
     json(koa, memory(ctx, {
       scope: koa.query.scope || '',
       query: koa.query.q || '',
+      category: koa.query.category || '',
       limit: koa.query.limit || 50,
     }));
   });
