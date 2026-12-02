@@ -62,8 +62,8 @@ function apply(ctx, config) {
     return true;
   };
 
-  const sendFile = (koa, file) => {
-    if (!guard(koa)) return;
+  const sendFile = (koa, file, needGuard = true) => {
+    if (needGuard && !guard(koa)) return;
     const full = path.join(root, file);
     if (!full.startsWith(root) || !fs.existsSync(full)) {
       koa.status = 404;
@@ -88,13 +88,13 @@ function apply(ctx, config) {
     koa.redirect(`${route}/${qs}`);
   });
   ctx.server.get(`${route}/`, (koa) => sendFile(koa, 'index.html'));
-  ctx.server.get(`${route}/styles.css`, (koa) => sendFile(koa, 'styles.css'));
-  ctx.server.get(`${route}/app.js`, (koa) => sendFile(koa, 'app.js'));
+  ctx.server.get(`${route}/styles.css`, (koa) => sendFile(koa, 'styles.css', false));
+  ctx.server.get(`${route}/app.js`, (koa) => sendFile(koa, 'app.js', false));
 
   ctx.server.get(`${route}/api/health`, (koa) => json(koa, {
     ok: true,
     name,
-    version: '0.2.5',
+    version: '0.2.6',
     route,
     tokenRequired: !!config.token,
     remoteAllowed: !!config.allowRemote,
