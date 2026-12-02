@@ -7,6 +7,7 @@ const titles = {
   'main-ai': ['AI 回复', '主插件 · 触发、上下文、模型与人设'],
   'main-moderation': ['自动管控', '主插件 · 复读、广告、刷屏、入群审核'],
   'main-words': ['违禁词', '主插件 · 词库、正则与命中动作'],
+  'main-all': ['主插件配置', '自动读取主插件 Schema · 全部功能分组'],
   config: ['附属配置', '所有附属插件都在这里；未安装的也会显示，可一键安装'],
   logs: ['日志', '实时事件 + 文件日志；默认只保留最近 2000 行'],
 };
@@ -117,6 +118,9 @@ async function initRealData() {
 }
 initRealData();
 
+let memoryItems = [];
+let memoryState = null;
+
 async function initMemoryData() {
   try {
     const token = new URLSearchParams(location.search).get('token') || '';
@@ -124,29 +128,35 @@ async function initMemoryData() {
     if (!res.ok) return;
     const data = await res.json();
     if (!data || !data.installed) return;
+    memoryItems = data.items || [];
+    memoryState = data;
     const badge = $('.nav-badge');
     if (badge) badge.textContent = String(data.total || 0);
     const headP = $('#page-memory .page-head p');
     if (headP) {
       headP.textContent = data.useSqlite
         ? `当前 SQLite · ${data.total || 0} 条；切换前备份 koishi.yml`
-        : (data.needsMigration
-          ? `当前 MD · 识别到 ${data.md?.total || 0} 条旧记忆，可迁移到 SQLite`
+        : (data.md?.total
+          ? `当前 MD · 识别到 ${data.md.total} 条旧记忆，可迁移到 SQLite`
           : '当前 MD · 没有识别到旧记忆文件');
     }
-    const segButtons = $$('#page-memory .segmented button');
-    if (segButtons[0]) segButtons[0].classList.toggle('active', !data.useSqlite);
-    if (segButtons[1]) segButtons[1].classList.toggle('active', !!data.useSqlite);
+    const pill = $('#memoryBackendPill');
+    if (pill) {
+      pill.textContent = data.useSqlite ? `当前：SQLite · ${data.total || 0} 条` : `当前：MD · ${data.total || 0} 条`;
+      pill.classList.toggle('sqlite', !!data.useSqlite);
+    }
     const migrateBtn = $('#migrateMemory');
+    const switchSqliteBtn = $('#switchSqlite');
     const switchBtn = $('#switchMd');
-    if (migrateBtn) migrateBtn.hidden = !data.needsMigration;
-    if (switchBtn) switchBtn.hidden = !data.useSqlite;
+    if (migrateBtn) migrateBtn.hidden = !(data.md?.total > 0);
+    if (switchSqliteBtn) switchSqliteBtn.hidden = !(data.backend === 'md' && (data.sqliteTotal || 0) > 0);
+    if (switchBtn) switchBtn.hidden = data.backend !== 'sqlite';
     const note = $('#memoryBackend');
     if (note) {
       note.innerHTML = data.useSqlite
         ? '当前使用 SQLite；修改前会备份 <code>koishi.yml</code>，旧 MD 文件保留可回滚。'
-        : (data.needsMigration
-          ? `当前使用 MD，识别到 ${data.md?.total || 0} 条旧记忆、${data.md?.files?.length || 0} 个文件。迁移会导入 SQLite 并切换后端，迁移前不改 MD。`
+        : (data.md?.total
+          ? `当前使用 MD，识别到 ${data.md.total} 条旧记忆、${data.md.files?.length || 0} 个文件。先点“迁移 MD → SQLite”导入，再点“切换到 SQLite”；迁移不会自动切换。`
           : '默认使用 MD；没有识别到旧记忆文件。');
     }
     const scopes = $('#memoryScopes');
@@ -168,19 +178,50 @@ async function initMemoryData() {
       list.innerHTML = '<div class="memory-empty"><b>还没有记忆</b><p>主插件当前使用 MD 后端，或 SQLite 里还没有数据。<br>切到 SQLite 并执行 <code>memdb migrate</code> 后会出现在这里。</p></div>';
       return;
     }
-    list.innerHTML = data.items.map((item) => `
-      <article class="memory-item">
+    list.innerHTML = data.items.map((item, index) => `
+      <article class="memory-item" data-memory-index="${index}">
         <div class="memory-head">
           <span class="tag ${item.scope_kind === 'private' ? 'private' : 'group'}">${item.scope_kind === 'group' ? '群' : item.scope_kind === 'private' ? '私聊' : '全局'} ${item.scope_id || ''}</span>
           <span class="tag soft">${item.category || '未分类'}</span>
           <time>${new Date(item.created_at).toLocaleString('zh-CN', { hour12: false })}</time>
         </div>
         <p>${String(item.content || '').replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))}</p>
-        <div class="memory-foot"><code>${item.label || '记忆'}</code><span>#${item.id}</span></div>
+        <div class="memory-foot"><code>${item.label || '记忆'}</code><span>#${item.id}</span><span class="memory-open">点击查看</span></div>
       </article>`).join('');
   } catch { /* 文件预览保留 mock */ }
 }
 initMemoryData();
+
+function memoryScopeLabel(item) {
+  if (item.scope_kind === 'group') return `群 ${item.scope_id}`;
+  if (item.scope_kind === 'private') return `私聊 ${item.scope_id}`;
+  return '全局';
+}
+
+function openMemoryModal(index) {
+  const item = memoryItems[index];
+  if (!item) return;
+  const modal = $('#memoryModal');
+  if (!modal) return;
+  $('#memoryModalTitle').textContent = String(item.content || '记忆').slice(0, 24) || '记忆';
+  $('#memoryModalMeta').textContent = `${memoryScopeLabel(item)} · ${item.category || '未分类'} · ${new Date(item.created_at).toLocaleString('zh-CN', { hour12: false })}`;
+  $('#memoryModalContent').textContent = String(item.content || '');
+  $('#memoryModalSource').textContent = item.source === 'md' ? '来源：MD（只读；迁移到 SQLite 后可编辑）' : `来源：SQLite · #${item.id}`;
+  modal.hidden = false;
+}
+function closeMemoryModal() {
+  const modal = $('#memoryModal');
+  if (modal) modal.hidden = true;
+}
+$('#memoryList')?.addEventListener('click', (event) => {
+  const item = event.target.closest('[data-memory-index]');
+  if (item) openMemoryModal(Number(item.dataset.memoryIndex));
+});
+$('#memoryModalClose')?.addEventListener('click', closeMemoryModal);
+$('#memoryModalClose2')?.addEventListener('click', closeMemoryModal);
+$('#memoryModal')?.addEventListener('click', (event) => {
+  if (event.target.id === 'memoryModal') closeMemoryModal();
+});
 
 async function memoryPost(path, body) {
   const token = new URLSearchParams(location.search).get('token') || '';
@@ -195,14 +236,34 @@ async function memoryPost(path, body) {
 }
 
 $('#migrateMemory')?.addEventListener('click', async () => {
-  if (!confirm('把 Memory_*.md 导入 SQLite，并把主插件后端切到 sqlite？\\n\\n会先备份 koishi.yml，MD 文件不改。')) return;
+  if (!confirm('把 Memory_*.md 导入 SQLite？\\n\\n只导入，不切换后端；不会删除 MD，也不会自动重启。')) return;
   try {
     showToast('正在迁移…');
-    const data = await memoryPost('api/memory/migrate', { switchBackend: true });
-    showToast(`迁移 ${data.imported} 条，已切换；重启后生效`);
+    const data = await memoryPost('api/memory/migrate', { switchBackend: false });
+    showToast(`已导入 ${data.imported} 条到 SQLite；现在可以点“切换到 SQLite”`);
     setTimeout(() => location.reload(), 1800);
   } catch (error) {
     showToast(`迁移失败：${String(error.message || error)}`);
+  }
+});
+
+$('#switchSqlite')?.addEventListener('click', async () => {
+  const sqliteTotal = memoryState?.sqliteTotal || 0;
+  if (!sqliteTotal) {
+    showToast('SQLite 里还没有数据：请先点“迁移 MD → SQLite”');
+    return;
+  }
+  const mdTotal = memoryState?.md?.total || 0;
+  const extra = mdTotal
+    ? `\\n\\n注意：还有 ${mdTotal} 条 MD 未确认迁移，切换后主插件只读 SQLite。`
+    : '';
+  if (!confirm(`切换主插件记忆后端到 sqlite？${extra}\\n\\n会先备份 koishi.yml，重启后生效。`)) return;
+  try {
+    await memoryPost('api/config/memory', { backend: 'sqlite' });
+    showToast('已切换，重启 Koishi 后生效');
+    setTimeout(() => location.reload(), 1600);
+  } catch (error) {
+    showToast(`切换失败：${String(error.message || error)}`);
   }
 });
 
@@ -234,6 +295,87 @@ async function installPackage(pkg) {
   }
 }
 $('#installMonitor')?.addEventListener('click', () => installPackage('@nestim/koishi-plugin-qqgm-monitor'));
+
+// 主插件完整配置：Schema 驱动
+let mainSchema = null;
+let activeMainGroup = 0;
+
+function tokenQuery() {
+  const token = new URLSearchParams(location.search).get('token') || '';
+  return token ? `?token=${encodeURIComponent(token)}` : '';
+}
+
+function renderMainGroup(index) {
+  if (!mainSchema || !mainSchema.groups[index]) return;
+  activeMainGroup = index;
+  $$('#mainSchemaNav .config-plugin').forEach((btn, i) => btn.classList.toggle('active', i === index));
+  const group = mainSchema.groups[index];
+  const form = $('#mainSchemaForm');
+  if (!form) return;
+  form.innerHTML = `<div class="form-head"><div><h2>${group.title}</h2><p>${group.fields.length} 个字段 · 主插件 Schema</p></div><span class="status ok">运行中</span></div>`
+    + group.fields.map((field) => {
+      const value = mainSchema.values[field.key] ?? field.default;
+      let control = '';
+      if (field.type === 'boolean') {
+        control = `<input type="checkbox" data-key="${field.key}" data-kind="boolean" ${value ? 'checked' : ''} />`;
+      } else if (field.type === 'union') {
+        const options = (field.options.length ? field.options : [String(value || '')]).map((opt) => `<option ${String(value) === opt ? 'selected' : ''}>${opt}</option>`).join('');
+        control = `<select data-key="${field.key}" data-kind="string">${options}</select>`;
+      } else if (field.type === 'number') {
+        control = `<input type="number" data-key="${field.key}" data-kind="number" value="${value ?? field.default ?? 0}" />`;
+      } else if (field.json) {
+        control = `<textarea rows="4" data-key="${field.key}" data-kind="json">${JSON.stringify(value ?? field.default ?? (field.type === 'array' ? [] : {}), null, 2)}</textarea>`;
+      } else {
+        control = `<input ${field.sensitive ? 'type="password"' : ''} data-key="${field.key}" data-kind="string" value="${String(value ?? field.default ?? '').replace(/"/g, '&quot;')}" />`;
+      }
+      return `<div class="schema-field"><label class="field"><span>${field.key}</span>${control}</label><p class="form-hint">${field.description || ''}</p></div>`;
+    }).join('')
+    + `<div class="form-foot"><span>保存只改当前组字段；写前备份 koishi.yml</span><div><button class="btn primary" id="saveMainGroup">保存本组</button></div></div>`;
+  $('#saveMainGroup')?.addEventListener('click', () => saveMainGroup(group));
+}
+
+async function saveMainGroup(group) {
+  const values = {};
+  for (const field of group.fields) {
+    const input = $(`[data-key="${field.key}"]`);
+    if (!input) continue;
+    if (field.type === 'boolean') values[field.key] = !!input.checked;
+    else if (field.type === 'number') values[field.key] = Number(input.value);
+    else if (field.json) {
+      try { values[field.key] = JSON.parse(input.value); }
+      catch { showToast(`${field.key} 的 JSON 格式不对`); return; }
+    } else values[field.key] = input.value;
+  }
+  try {
+    const res = await fetch(`api/config/main${tokenQuery()}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ values }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    showToast(`已保存 ${data.keys.length} 项，重启 Koishi 后生效`);
+  } catch (error) {
+    showToast(`保存失败：${String(error.message || error)}`);
+  }
+}
+
+async function initMainSchema() {
+  try {
+    const res = await fetch(`api/config/main${tokenQuery()}`, { cache: 'no-store' });
+    if (!res.ok) return;
+    mainSchema = await res.json();
+    if (!mainSchema.available) {
+      $('#mainSchemaForm').innerHTML = '<div class="schema-loading">未找到主插件 Config Schema</div>';
+      return;
+    }
+    $('#mainSchemaNav').innerHTML = '<div class="config-group-label">主插件分组</div>'
+      + mainSchema.groups.map((group, index) => `<button class="config-plugin ${index === 0 ? 'active' : ''}" data-main-group="${index}"><span class="plugin-ico slate">${index + 1}</span><div><b>${group.title}</b><small>${group.fields.length} 项</small></div></button>`).join('');
+    $$('#mainSchemaNav .config-plugin').forEach((btn) => btn.addEventListener('click', () => renderMainGroup(Number(btn.dataset.mainGroup))));
+    renderMainGroup(0);
+  } catch { /* leave loading */ }
+}
+initMainSchema();
 
 // memory backend note
 const memoryNote = $('#memoryBackend');

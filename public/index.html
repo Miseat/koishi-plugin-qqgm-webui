@@ -41,6 +41,7 @@
         <button class="nav-sub" data-page="main-ai">AI 回复</button>
         <button class="nav-sub" data-page="main-moderation">自动管控</button>
         <button class="nav-sub" data-page="main-words">违禁词</button>
+        <button class="nav-sub" data-page="main-all">完整配置</button>
         <button class="nav-item" data-page="config">
           <svg viewBox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 0 12 8.5a3.5 3.5 0 0 0 0 7Zm8-3.5c0-.6-.06-1.16-.18-1.7l2.02-1.58-2-3.46-2.38.96a8.2 8.2 0 0 0-2.94-1.7L14.2 2h-4.4l-.32 2.52a8.2 8.2 0 0 0-2.94 1.7L4.16 5.26l-2 3.46 2.02 1.58A8.6 8.6 0 0 0 4 12c0 .6.06 1.16.18 1.7l-2.02 1.58 2 3.46 2.38-.96a8.2 8.2 0 0 0 2.94 1.7L9.8 22h4.4l.32-2.52a8.2 8.2 0 0 0 2.94-1.7l2.38.96 2-3.46-2.02-1.58c.12-.54.18-1.1.18-1.7Z"/></svg>
           <span>附属配置</span>
@@ -319,9 +320,10 @@
           <div class="page-head">
             <div><h1>记忆库</h1><p>默认 MD；已安装 qqgm-memory，切换主插件后端后可用 SQLite</p></div>
             <div class="head-actions">
-              <div class="segmented"><button class="active">MD</button><button data-toast="SQLite 需要迁移后切换">SQLite</button></div>
+              <span class="backend-pill" id="memoryBackendPill">当前：MD</span>
+              <button class="btn ghost" id="migrateMemory">迁移 MD → SQLite</button>
+              <button class="btn primary" id="switchSqlite">切换到 SQLite</button>
               <button class="btn ghost" id="switchMd">切回 MD</button>
-              <button class="btn primary" id="migrateMemory">迁移到 SQLite</button>
             </div>
           </div>
           <div class="memory-note" id="memoryBackend">默认使用 MD，兼容现有记忆文件；安装数据库附属插件 <b>qqgm-memory</b> 后可切换 SQLite，迁移前会先备份。</div>
@@ -348,6 +350,14 @@
                 </div>
               </div>
             </div>
+          </div>
+        </section>
+
+        <section class="page" id="page-main-all">
+          <div class="page-head"><div><h1>主插件配置</h1><p>自动读取主插件 Schema · 全部功能分组</p></div><button class="btn primary" id="saveMainAll">保存当前组</button></div>
+          <div class="config-layout">
+            <aside class="card config-nav" id="mainSchemaNav"><div class="schema-loading">读取 Schema…</div></aside>
+            <div class="card config-form" id="mainSchemaForm"><div class="schema-loading">读取配置…</div></div>
           </div>
         </section>
 
@@ -575,6 +585,13 @@
     </main>
   </div>
   <div class="toast" id="toast"></div>
+  <div class="modal" id="memoryModal" hidden>
+    <div class="modal-card">
+      <div class="modal-head"><div><h3 id="memoryModalTitle">记忆</h3><p id="memoryModalMeta"></p></div><button class="icon-btn" id="memoryModalClose">✕</button></div>
+      <div class="modal-body" id="memoryModalContent"></div>
+      <div class="modal-foot"><span id="memoryModalSource"></span><button class="btn ghost" id="memoryModalClose2">关闭</button></div>
+    </div>
+  </div>
   <script src="./app.js"></script>
 </body>
 </html>

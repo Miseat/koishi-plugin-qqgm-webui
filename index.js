@@ -12,6 +12,7 @@ const { Schema } = require('koishi');
 const { pluginList, monitor, memory } = require('./lib/data');
 const { readMemoryConfig, writeMemoryConfig } = require('./lib/config');
 const { scan: scanMemoryMd, scopeOfFile } = require('./lib/memory-md');
+const { groups: mainGroups, readMainConfig, writeMainValues } = require('./lib/main-schema');
 const run = promisify(execFile);
 
 async function readBody(koa) {
@@ -114,7 +115,7 @@ function apply(ctx, config) {
   ctx.server.get(`${route}/api/health`, (koa) => json(koa, {
     ok: true,
     name,
-    version: '0.2.16',
+    version: '0.2.17',
     route,
     tokenRequired: !!config.token,
     remoteAllowed: !!config.allowRemote,
@@ -129,6 +130,28 @@ function apply(ctx, config) {
   });
 
   ctx.server.get(`${route}/api/plugins`, (koa) => json(koa, pluginList(ctx)));
+
+  ctx.server.get(`${route}/api/config/main`, (koa) => {
+    const schema = mainGroups();
+    const cfg = readMainConfig(ctx);
+    json(koa, {
+      available: schema.length > 0,
+      groups: schema,
+      values: cfg.values,
+    });
+  });
+
+  ctx.server.post(`${route}/api/config/main`, async (koa) => {
+    if (!guard(koa)) return;
+    const body = await readBody(koa);
+    try {
+      const result = writeMainValues(ctx, body.values || {});
+      json(koa, { ok: true, ...result, restartRequired: true });
+    } catch (error) {
+      koa.status = 400;
+      koa.body = { ok: false, error: String(error && error.message || error) };
+    }
+  });
 
   ctx.server.get(`${route}/api/memory`, (koa) => {
     json(koa, memory(ctx, {
