@@ -1,9 +1,6 @@
-/**
- * qqgm-webui 0.2.0：静态页面 + 只读 API。
- *
- * 已接：插件扫描、监控 SQLite、记忆 SQLite、日志文件。
- * 未接：配置写回、一键安装（下一阶段，需鉴权/备份/重载）。
- */
+﻿/**
+ * qqgm-webui 0.2.0锛氶潤鎬侀〉闈?+ 鍙 API銆? *
+ * 宸叉帴锛氭彃浠舵壂鎻忋€佺洃鎺?SQLite銆佽蹇?SQLite銆佹棩蹇楁枃浠躲€? * 鏈帴锛氶厤缃啓鍥炪€佷竴閿畨瑁咃紙涓嬩竴闃舵锛岄渶閴存潈/澶囦唤/閲嶈浇锛夈€? */
 const fs = require('node:fs');
 const path = require('node:path');
 const { Schema } = require('koishi');
@@ -13,10 +10,10 @@ const name = 'qqgm-webui';
 const inject = ['server'];
 
 const Config = Schema.object({
-  enabled: Schema.boolean().default(true).description('启用 WebUI。'),
-  route: Schema.string().default('/qqgm').description('挂载路径，需以 / 开头。'),
-  token: Schema.string().default('').description('访问令牌；公网必须设置。'),
-  allowRemote: Schema.boolean().default(false).description('是否允许非本机访问。'),
+  enabled: Schema.boolean().default(true).description('鍚敤 WebUI銆?),
+  route: Schema.string().default('/qqgm').description('鎸傝浇璺緞锛岄渶浠?/ 寮€澶淬€?),
+  token: Schema.string().default('').description('璁块棶浠ょ墝锛涘叕缃戝繀椤昏缃€?),
+  allowRemote: Schema.boolean().default(false).description('鏄惁鍏佽闈炴湰鏈鸿闂€?),
 });
 
 const TYPES = {
@@ -34,7 +31,7 @@ function apply(ctx, config) {
   const route = String(config.route || '/qqgm').replace(/\/+$/, '') || '/qqgm';
 
   if (!ctx.server || typeof ctx.server.get !== 'function') {
-    logger.warn('未找到 Koishi server 插件：请启用 server 后再加载 WebUI');
+    logger.warn('鏈壘鍒?Koishi server 鎻掍欢锛氳鍚敤 server 鍚庡啀鍔犺浇 WebUI');
     return;
   }
 
@@ -82,6 +79,7 @@ function apply(ctx, config) {
   };
 
   ctx.server.get(route, (koa) => {
+    if (koa.path !== route) return sendFile(koa, 'index.html');
     if (!guard(koa)) return;
     const qs = koa.querystring ? `?${koa.querystring}` : '';
     koa.redirect(`${route}/${qs}`);
@@ -93,7 +91,7 @@ function apply(ctx, config) {
   ctx.server.get(`${route}/api/health`, (koa) => json(koa, {
     ok: true,
     name,
-    version: '0.2.4',
+    version: '0.2.5',
     route,
     tokenRequired: !!config.token,
     remoteAllowed: !!config.allowRemote,
@@ -126,13 +124,13 @@ function apply(ctx, config) {
     json(koa, { file, lines });
   });
 
-  // 写操作下一阶段：需要 token + 备份 + schema 校验。
-  ctx.server.post(`${route}/api/install`, (koa) => json(koa, {
+  // 鍐欐搷浣滀笅涓€闃舵锛氶渶瑕?token + 澶囦唤 + schema 鏍￠獙銆?  ctx.server.post(`${route}/api/install`, (koa) => json(koa, {
     ok: false,
     error: 'prototype: install API not enabled',
   }, 501));
 
-  logger.info(`WebUI 已挂载：${route}（token=${config.token ? '已设置' : '未设置'}）`);
+  logger.info(`WebUI 宸叉寕杞斤細${route}锛坱oken=${config.token ? '宸茶缃? : '鏈缃?}锛塦);
 }
 
 module.exports = { name, inject, Config, apply };
+

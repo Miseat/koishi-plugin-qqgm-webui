@@ -1,7 +1,7 @@
-{
+﻿{
   "name": "@nestim/koishi-plugin-qqgm-webui",
-  "version": "0.2.4",
-  "description": "QQGM 附属 WebUI：插件识别、监控看板、记忆库、配置与日志。",
+  "version": "0.2.5",
+  "description": "QQGM 闄勫睘 WebUI锛氭彃浠惰瘑鍒€佺洃鎺х湅鏉裤€佽蹇嗗簱銆侀厤缃笌鏃ュ織銆?,
   "main": "index.js",
   "files": [
     "index.js",
@@ -16,7 +16,7 @@
     "@nestim/koishi-plugin-qq-group-manager": ">=1.5.0"
   },
   "koishi": {
-    "description": "QQGM 图形化管理台：插件/监控/记忆/配置/日志",
+    "description": "QQGM 鍥惧舰鍖栫鐞嗗彴锛氭彃浠?鐩戞帶/璁板繂/閰嶇疆/鏃ュ織",
     "category": "manage"
   },
   "repository": {
@@ -24,3 +24,4 @@
     "url": "git+https://github.com/Miseat/koishi-plugin-qqgm-webui.git"
   }
 }
+
