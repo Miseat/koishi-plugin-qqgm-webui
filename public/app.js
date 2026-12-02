@@ -88,6 +88,24 @@ async function initRealData() {
       cards[2].innerHTML = `${(data.monitor.latency.e2e.p95 / 1000).toFixed(1)}<small>s</small>`;
     }
     if (cards[3] && data.monitor.balance) cards[3].textContent = `¥${Number(data.monitor.balance.total || 0).toFixed(2)}`;
+    const foots = $$('#overview-monitor .metric-foot');
+    if (foots[0]) foots[0].textContent = `成功 ${calls.ok || 0} · 失败 ${calls.fail || 0}`;
+    if (foots[1] && calls.calls) {
+      foots[1].textContent = `失败率 ${((calls.fail || 0) / calls.calls * 100).toFixed(1)}% · 解析 ${calls.parse_fail || 0} · 超时 ${calls.timeout || 0}`;
+    }
+    const body = $('#recentCallsBody');
+    if (body && Array.isArray(data.monitor.recent)) {
+      const esc = (value) => String(value == null ? '' : value).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      body.innerHTML = data.monitor.recent.map((call) => {
+        const source = call.kind === 'private' ? '私聊' : call.kind === 'memory' ? '记忆' : call.kind === 'idle' ? '主动话题' : `群 ${call.group_id || '-'}`;
+        const token = `${((Number(call.prompt_tokens) || 0) + (Number(call.completion_tokens) || 0)) / 1000}`;
+        const time = new Date(call.started_at).toLocaleTimeString('zh-CN', { hour12: false });
+        const status = call.status === 'ok'
+          ? '<span class="status ok">成功</span>'
+          : `<span class="status fail">${esc(call.error_kind || '失败')}</span>`;
+        return `<tr><td>${time}</td><td><span class="tag ${call.kind === 'private' ? 'private' : call.kind === 'memory' ? 'memory' : 'group'}">${esc(source)}</span></td><td>${esc(call.model || '-')}</td><td>${token}k</td><td>${((Number(call.model_ms) || 0) / 1000).toFixed(1)}s</td><td>${status}</td></tr>`;
+      }).join('');
+    }
   } catch { /* 文件预览或未登录时保留 mock */ }
 }
 initRealData();
