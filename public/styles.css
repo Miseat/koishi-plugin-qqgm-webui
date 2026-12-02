@@ -46,6 +46,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .nav-item:hover { color: #e8eefb; background: rgba(255,255,255,.045); }
 .nav-item.active { color: #fff; background: linear-gradient(90deg, rgba(79,125,243,.24), rgba(79,125,243,.08)); box-shadow: inset 2px 0 0 #5b8def; }
 .nav-item.active svg { color: #8fb0ff; }
+.nav-item.disabled { opacity: .35; cursor: not-allowed; }
+.nav-item.disabled:hover { background: none; color: #93a1b8; }
 .nav-badge { margin-left: auto; font-style: normal; font-size: 10.5px; background: #1c2b42; color: #9fb4d6; border-radius: 20px; padding: 2px 7px; }
 .nav-dot { width: 6px; height: 6px; border-radius: 50%; background: #2dd4bf; margin-left: auto; box-shadow: 0 0 0 4px rgba(45,212,191,.12); }
 .sidebar-footer { position: absolute; left: 14px; right: 14px; bottom: 16px; border-top: 1px solid rgba(255,255,255,.07); padding-top: 11px; background: var(--nav); }
@@ -273,6 +275,10 @@ code { background: #f2f5f9; color: #55657d; border-radius: 4px; padding: 1px 4px
 .welcome-actions .btn.primary { background: #fff; color: #1b3154; box-shadow: none; }
 .welcome-actions .link-btn { color: #9dbcf0; margin-left: 4px; }
 .welcome-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.welcome-status { display: flex; justify-content: space-between; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; font-size: 10.5px; color: #8796aa; }
+.welcome-status div { display: flex; align-items: center; gap: 8px; }
+.welcome-status b { color: #3e4e65; font-weight: 600; }
+.welcome-status .pulse { width: 6px; height: 6px; }
 .welcome-card { position: relative; padding: 18px; }
 .welcome-card .step { font-size: 10px; letter-spacing: .1em; color: #8fa3bd; }
 .welcome-card h3 { margin: 8px 0 6px; font-size: 14px; }

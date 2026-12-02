@@ -24,6 +24,11 @@ function showToast(text) {
 }
 
 function go(page) {
+  const monitorNav = $('.nav-item[data-page="monitor"]');
+  if (page === 'monitor' && monitorNav && monitorNav.classList.contains('disabled')) {
+    showToast('安装 qqgm-monitor 后可用');
+    return;
+  }
   $$('.nav-item').forEach((item) => item.classList.toggle('active', item.dataset.page === page));
   $$('.nav-sub').forEach((item) => item.classList.toggle('active', item.dataset.page === page));
   $$('.page').forEach((item) => item.classList.toggle('active', item.id === `page-${page}`));
@@ -57,6 +62,8 @@ function setMonitorState(on) {
   if (!monitor || !welcome) return;
   monitor.hidden = !on;
   welcome.hidden = on;
+  const nav = $('.nav-item[data-page="monitor"]');
+  if (nav) nav.classList.toggle('disabled', !on);
   const title = $('#pageTitle');
   if (title) title.textContent = '总览';
 }
