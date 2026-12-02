@@ -1,0 +1,26 @@
+{
+  "name": "@nestim/koishi-plugin-qqgm-webui",
+  "version": "0.2.0",
+  "description": "QQGM 附属 WebUI：插件识别、监控看板、记忆库、配置与日志。",
+  "main": "index.js",
+  "files": [
+    "index.js",
+    "lib",
+    "public",
+    "README.md"
+  ],
+  "license": "MIT",
+  "keywords": ["koishi", "koishi-plugin", "qqgm", "webui", "admin"],
+  "peerDependencies": {
+    "koishi": "^4.18.7",
+    "@nestim/koishi-plugin-qq-group-manager": ">=1.5.0"
+  },
+  "koishi": {
+    "description": "QQGM 图形化管理台：插件/监控/记忆/配置/日志",
+    "category": "manage"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Miseat/koishi-plugin-qqgm-webui.git"
+  }
+}

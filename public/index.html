@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>QQGM Admin · Prototype</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">Q</div>
+        <div class="brand-text">
+          <strong>QQGM</strong>
+          <span>AI OPS</span>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-page="overview">
+          <svg viewBox="0 0 24 24"><path d="M4 13h6V4H4v9Zm0 7h6v-5H4v5Zm10 0h6v-9h-6v9Zm0-16v5h6V4h-6Z"/></svg>
+          <span>总览</span>
+        </button>
+        <button class="nav-item" data-page="plugins">
+          <svg viewBox="0 0 24 24"><path d="M9 3h6v3h3a2 2 0 0 1 2 2v3h-3a3 3 0 1 0 0 6h3v3a2 2 0 0 1-2 2h-3v-3a3 3 0 1 0-6 0v3H6a2 2 0 0 1-2-2v-3H7a3 3 0 1 0 0-6H4V8a2 2 0 0 1 2-2h3V3Z"/></svg>
+          <span>插件</span>
+          <em class="nav-dot"></em>
+        </button>
+        <button class="nav-item" data-page="monitor">
+          <svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M8 16l3-5 3 2 4-7"/></svg>
+          <span>监控</span>
+        </button>
+        <button class="nav-item" data-page="memory">
+          <svg viewBox="0 0 24 24"><path d="M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 4h8M8 12h8M8 16h5"/></svg>
+          <span>记忆库</span>
+          <span class="nav-badge">128</span>
+        </button>
+        <div class="nav-section">主插件</div>
+        <button class="nav-sub" data-page="main-group">群管</button>
+        <button class="nav-sub" data-page="main-ai">AI 回复</button>
+        <button class="nav-sub" data-page="main-moderation">自动管控</button>
+        <button class="nav-sub" data-page="main-words">违禁词</button>
+        <button class="nav-item" data-page="config">
+          <svg viewBox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 0 12 8.5a3.5 3.5 0 0 0 0 7Zm8-3.5c0-.6-.06-1.16-.18-1.7l2.02-1.58-2-3.46-2.38.96a8.2 8.2 0 0 0-2.94-1.7L14.2 2h-4.4l-.32 2.52a8.2 8.2 0 0 0-2.94 1.7L4.16 5.26l-2 3.46 2.02 1.58A8.6 8.6 0 0 0 4 12c0 .6.06 1.16.18 1.7l-2.02 1.58 2 3.46 2.38-.96a8.2 8.2 0 0 0 2.94 1.7L9.8 22h4.4l.32-2.52a8.2 8.2 0 0 0 2.94-1.7l2.38.96 2-3.46-2.02-1.58c.12-.54.18-1.1.18-1.7Z"/></svg>
+          <span>附属配置</span>
+        </button>
+        <button class="nav-item" data-page="logs">
+          <svg viewBox="0 0 24 24"><path d="M5 4h14v16H5V4Zm3 4 3 4-3 4m5 0h4"/></svg>
+          <span>日志</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sys-line"><span class="pulse"></span>系统在线 <b>5 / 5</b></div>
+        <div class="sys-meta">Koishi 4.18.11 · SQLite WAL</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="crumb">
+          <span class="crumb-muted">QQGM</span>
+          <span class="crumb-sep">/</span>
+          <strong id="pageTitle">总览</strong>
+        </div>
+        <div class="top-actions">
+          <label class="search">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+            <input id="globalSearch" placeholder="搜索插件、群号、trace…" />
+          </label>
+          <span class="pill online"><i></i> Bot 在线</span>
+          <button class="icon-btn" title="刷新">⟳</button>
+          <button class="icon-btn" title="通知">◌</button>
+        </div>
+      </header>
+
+      <div class="content">
+        <section class="page active" id="page-overview">
+          <div id="overview-monitor">
+          <div class="page-head">
+            <div>
+              <h1>总览 <span class="proto-tag">原型</span></h1>
+              <p>今天 12-02 · 数据来自 qqgm-monitor SQLite</p>
+            </div>
+            <div class="head-actions">
+              <button class="link-btn" id="demoNoMonitor">预览：未装监控 →</button>
+              <button class="btn ghost">导出快照</button>
+              <button class="btn primary" data-toast="已刷新（原型为 mock 数据）">刷新数据</button>
+            </div>
+          </div>
+
+          <div class="metrics">
+            <article class="metric">
+              <div class="metric-top"><span>今日调用</span><em class="trend up">+12%</em></div>
+              <div class="metric-value">21 <small>次</small></div>
+              <div class="metric-foot">成功 17 · 失败 4</div>
+              <div class="spark"><svg viewBox="0 0 120 28"><path d="M2 24 14 20 26 22 38 14 50 18 62 10 74 14 86 8 98 12 110 5 118 8"/></svg></div>
+            </article>
+            <article class="metric">
+              <div class="metric-top"><span>成功率</span><em class="trend">目标 ≥99%</em></div>
+              <div class="metric-value">81.0<small>%</small></div>
+              <div class="metric-foot danger">失败率 19.0% · 解析失败 4</div>
+              <div class="progress"><i style="width:81%"></i></div>
+            </article>
+            <article class="metric">
+              <div class="metric-top"><span>E2E 延迟</span><em class="trend">P50 3.0s</em></div>
+              <div class="metric-value">9.9<small>s</small></div>
+              <div class="metric-foot">P95 / P99 · 10 条回复样本</div>
+              <div class="spark"><svg viewBox="0 0 120 28"><path d="M2 22 14 8 26 19 38 6 50 16 62 11 74 20 86 9 98 19 110 7 118 12"/></svg></div>
+            </article>
+            <article class="metric">
+              <div class="metric-top"><span>DeepSeek 余额</span><em class="trend">自动识别</em></div>
+              <div class="metric-value">¥15.66</div>
+              <div class="metric-foot">今日账户消耗约 ¥0.20</div>
+              <div class="progress blue"><i style="width:38%"></i></div>
+            </article>
+          </div>
+
+          <div class="grid two">
+            <article class="card chart-card">
+              <div class="card-head">
+                <div><h2>调用趋势</h2><p>最近 7 天 · 调用次数 / token</p></div>
+                <select class="select tiny"><option>最近 7 天</option><option>最近 30 天</option></select>
+              </div>
+              <div class="chart-legend"><span><i class="dot blue"></i>调用</span><span><i class="dot cyan"></i>token</span></div>
+              <svg class="line-chart" viewBox="0 0 720 210" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="g1" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#5b8def" stop-opacity=".22"/><stop offset="1" stop-color="#5b8def" stop-opacity="0"/></linearGradient>
+                </defs>
+                <g class="grid-lines"><line x1="0" y1="40" x2="720" y2="40"/><line x1="0" y1="90" x2="720" y2="90"/><line x1="0" y1="140" x2="720" y2="140"/><line x1="0" y1="190" x2="720" y2="190"/></g>
+                <path class="area" d="M0 170 C60 150 90 160 130 120 S210 90 260 110 S340 40 390 70 S470 120 520 80 S610 30 660 50 S700 35 720 40 L720 210 L0 210 Z"/>
+                <path class="line blue" d="M0 170 C60 150 90 160 130 120 S210 90 260 110 S340 40 390 70 S470 120 520 80 S610 30 660 50 S700 35 720 40"/>
+                <path class="line cyan dashed" d="M0 185 C70 175 110 180 160 150 S240 155 290 130 S380 150 430 110 S520 130 570 95 S660 90 720 70"/>
+                <g class="dots"><circle cx="130" cy="120" r="3"/><circle cx="260" cy="110" r="3"/><circle cx="390" cy="70" r="3"/><circle cx="520" cy="80" r="3"/><circle cx="660" cy="50" r="3"/></g>
+              </svg>
+              <div class="axis"><span>11-26</span><span>11-27</span><span>11-28</span><span>11-29</span><span>11-30</span><span>12-01</span><span>12-02</span></div>
+            </article>
+
+            <article class="card">
+              <div class="card-head">
+                <div><h2>耗时拆解</h2><p>E2E 3.0s 的构成（P50）</p></div>
+                <span class="badge soft">按消息</span>
+              </div>
+              <div class="latency-list">
+                <div class="lat-row"><span>模型调用</span><div class="lat-bar"><i style="width:70%;background:#5b8def"></i></div><b>2.1s</b></div>
+                <div class="lat-row"><span>渲染/过滤</span><div class="lat-bar"><i style="width:29%;background:#22b8a7"></i></div><b>865ms</b></div>
+                <div class="lat-row"><span>发送</span><div class="lat-bar"><i style="width:7%;background:#f0a74b"></i></div><b>216ms</b></div>
+                <div class="lat-row"><span>排队/触发</span><div class="lat-bar"><i style="width:1%;background:#a9b4c6"></i></div><b>0ms</b></div>
+              </div>
+              <div class="lat-total"><span>E2E 合计</span><b>3.0s</b></div>
+              <p class="hint">P50 是各自独立的中位数，不可直接相加；单条精确拆解用 <code>[stats] msg &lt;trace&gt;</code>。</p>
+            </article>
+          </div>
+
+          <div class="grid wide">
+            <article class="card">
+              <div class="card-head">
+                <div><h2>最近调用</h2><p>失败调用也计入，不隐藏</p></div>
+                <button class="link-btn" data-nav="monitor">查看全部 →</button>
+              </div>
+              <table class="table">
+                <thead><tr><th>时间</th><th>来源</th><th>模型</th><th>Token</th><th>耗时</th><th>状态</th></tr></thead>
+                <tbody>
+                  <tr><td>19:02:41</td><td><span class="tag group">群 1103369527</span></td><td>deepseek-chat</td><td>2.4k</td><td>3.0s</td><td><span class="status ok">成功</span></td></tr>
+                  <tr><td>19:01:58</td><td><span class="tag group">群 1103369527</span></td><td>deepseek-chat</td><td>3.1k</td><td>8.8s</td><td><span class="status ok">成功</span></td></tr>
+                  <tr><td>18:58:12</td><td><span class="tag private">私聊</span></td><td>deepseek-chat</td><td>1.2k</td><td>9.9s</td><td><span class="status fail">解析失败</span></td></tr>
+                  <tr><td>18:55:03</td><td><span class="tag group">群 343850842</span></td><td>deepseek-chat</td><td>1.8k</td><td>2.7s</td><td><span class="status ok">成功</span></td></tr>
+                  <tr><td>18:51:47</td><td><span class="tag memory">记忆</span></td><td>deepseek-chat</td><td>4.2k</td><td>5.2s</td><td><span class="status ok">成功</span></td></tr>
+                </tbody>
+              </table>
+            </article>
+
+            <article class="card plugins-mini">
+              <div class="card-head">
+                <div><h2>附属插件</h2><p>自动识别 · 5 个</p></div>
+                <button class="link-btn" data-nav="plugins">管理 →</button>
+              </div>
+              <div class="plugin-line"><span class="plugin-ico blue">M</span><div><b>qqgm-monitor</b><small>监控 · 1.0.4</small></div><i class="on"></i></div>
+              <div class="plugin-line"><span class="plugin-ico green">E</span><div><b>qqgm-meme</b><small>表情包 · 1.1.1</small></div><i class="on"></i></div>
+              <div class="plugin-line"><span class="plugin-ico orange">S</span><div><b>qqgm-chat-style</b><small>聊天风格 · 1.1.1</small></div><i class="on"></i></div>
+              <div class="plugin-line"><span class="plugin-ico purple">P</span><div><b>qqgm-private</b><small>私聊 · 1.0.3</small></div><i class="on"></i></div>
+            </article>
+          </div>
+          <div class="overview-meta">@nestim/koishi-plugin-qq-group-manager v1.5.3 · 作者 Miseat · 监控 1.0.4</div>
+          </div>
+
+          <div id="overview-welcome" hidden>
+            <div class="welcome-hero">
+              <div class="eyebrow">QQGM CONTROL CENTER</div>
+              <h1>欢迎使用 QQGM</h1>
+              <p>主插件已经连上了，但还没有安装监控插件。<br />首页暂时只能看到基础状态；装好监控后，这里会自动变成运行总览。</p>
+              <div class="welcome-actions">
+                <button class="btn primary" data-toast="一键安装（原型）：正式版会调用安装接口">一键安装监控</button>
+                <a class="btn ghost" href="https://github.com/Miseat/koishi-plugin-qqgm-monitor" target="_blank" rel="noreferrer">GitHub</a>
+                <a class="btn ghost" href="https://www.npmjs.com/package/@nestim/koishi-plugin-qqgm-monitor" target="_blank" rel="noreferrer">npm</a>
+                <button class="link-btn" id="demoMonitor">预览：已装监控 →</button>
+              </div>
+            </div>
+
+            <div class="welcome-grid">
+              <article class="card welcome-card">
+                <span class="step">01</span>
+                <h3>安装监控插件</h3>
+                <p>一条命令，或点上方“一键安装”。</p>
+                <code class="install-code">npm i @nestim/koishi-plugin-qqgm-monitor</code>
+              </article>
+              <article class="card welcome-card">
+                <span class="step">02</span>
+                <h3>启用 qqgm-monitor</h3>
+                <p>在 Koishi 插件市场或配置里启用，默认自动读取 DeepSeek 余额。</p>
+              </article>
+              <article class="card welcome-card">
+                <span class="step">03</span>
+                <h3>回来看总览</h3>
+                <p>调用、延迟、失败率、余额会自动出现；不需要改主插件。</p>
+              </article>
+            </div>
+
+            <div class="welcome-note">
+              <span class="pulse"></span>
+              没装监控也能正常用 QQGM。监控只是可选的“仪表盘”。
+            </div>
+            <div class="overview-meta">@nestim/koishi-plugin-qq-group-manager v1.5.3 · 作者 Miseat · 未安装监控</div>
+          </div>
+        </section>
+
+        <section class="page" id="page-plugins">
+          <div class="page-head">
+            <div><h1>插件</h1><p>自动扫描 koishi.yml 与 node_modules，只显示附属插件</p></div>
+            <button class="btn primary" data-toast="已重新扫描（原型）">重新扫描</button>
+          </div>
+          <div class="plugin-grid">
+            <article class="plugin-card">
+              <div class="plugin-card-top"><span class="plugin-ico blue big">M</span><div><h3>qqgm-monitor</h3><p>@nestim/koishi-plugin-qqgm-monitor</p></div><span class="status ok">运行中</span></div>
+              <div class="plugin-meta"><span>v1.0.4</span><span>6 个事件</span><span>SQLite</span></div>
+              <p class="plugin-desc">Token/成本、P50/P95/P99、失败率、单消息 span。</p>
+              <div class="plugin-actions"><button class="btn small" data-nav="monitor">看数据</button><button class="btn small ghost" data-nav="config">配置</button></div>
+            </article>
+            <article class="plugin-card">
+              <div class="plugin-card-top"><span class="plugin-ico green big">E</span><div><h3>qqgm-meme</h3><p>@nestim/koishi-plugin-qqgm-meme</p></div><span class="status ok">运行中</span></div>
+              <div class="plugin-meta"><span>v1.1.1</span><span>274 张</span><span>hybrid</span></div>
+              <p class="plugin-desc">编号目录 + 2 标签 + gist；候选/描述/复合三种模式。</p>
+              <div class="plugin-actions"><button class="btn small" data-toast="表情库管理（原型）">图库</button><button class="btn small ghost" data-nav="config">配置</button></div>
+            </article>
+            <article class="plugin-card">
+              <div class="plugin-card-top"><span class="plugin-ico orange big">S</span><div><h3>qqgm-chat-style</h3><p>@nestim/koishi-plugin-qqgm-chat-style</p></div><span class="status ok">运行中</span></div>
+              <div class="plugin-meta"><span>v1.1.1</span><span>2 个风格</span><span>1 个分群</span></div>
+              <p class="plugin-desc">主风格 + 概率追加风格；按群覆盖。</p>
+              <div class="plugin-actions"><button class="btn small" data-toast="风格编辑（原型）">风格</button><button class="btn small ghost" data-nav="config">配置</button></div>
+            </article>
+            <article class="plugin-card">
+              <div class="plugin-card-top"><span class="plugin-ico purple big">P</span><div><h3>qqgm-private</h3><p>@nestim/koishi-plugin-qqgm-private</p></div><span class="status ok">运行中</span></div>
+              <div class="plugin-meta"><span>v1.0.3</span><span>间隔 2s</span><span>主动关</span></div>
+              <p class="plugin-desc">私聊自动回复 + 定时主动私发，共用主插件模型。</p>
+              <div class="plugin-actions"><button class="btn small" data-toast="私聊会话（原型）">会话</button><button class="btn small ghost" data-nav="config">配置</button></div>
+            </article>
+            <article class="plugin-card">
+              <div class="plugin-card-top"><span class="plugin-ico slate big">C</span><div><h3>qq-group-manager</h3><p>@nestim/koishi-plugin-qq-group-manager</p></div><span class="status ok">主插件</span></div>
+              <div class="plugin-meta"><span>v1.5.3</span><span>hooks v4</span><span>SDK v1</span></div>
+              <p class="plugin-desc">群管、AI 回复、记忆、识图、定时提醒。</p>
+              <div class="plugin-actions"><button class="btn small" data-nav="memory">记忆</button><button class="btn small ghost" data-nav="config">配置</button></div>
+            </article>
+            <article class="plugin-card add">
+              <div class="add-inner"><span>+</span><b>安装附属插件</b><p>从 npm 或本地目录，自动识别配置页</p><button class="btn small ghost" data-toast="安装向导（原型）">开始</button></div>
+            </article>
+          </div>
+        </section>
+
+        <section class="page" id="page-monitor">
+          <div class="page-head">
+            <div><h1>监控</h1><p>总失败率与分群失败率；延迟按回复消息拆阶段</p></div>
+            <div class="head-actions"><select class="select"><option>今日</option><option>最近 7 天</option></select><button class="btn ghost" data-toast="导出 CSV（原型）">导出</button></div>
+          </div>
+          <div class="metrics three">
+            <article class="metric"><div class="metric-top"><span>调用</span><em class="trend">今日</em></div><div class="metric-value">21</div><div class="metric-foot">Token 61.7k · 成本未配置</div></article>
+            <article class="metric"><div class="metric-top"><span>失败率</span><em class="trend danger">19.0%</em></div><div class="metric-value">4 <small>次</small></div><div class="metric-foot">解析 4 · 超时 0 · 其他 0</div></article>
+            <article class="metric"><div class="metric-top"><span>账户消耗</span><em class="trend">DeepSeek</em></div><div class="metric-value">¥0.20</div><div class="metric-foot">余额 ¥15.86 → ¥15.66</div></article>
+          </div>
+          <div class="grid two">
+            <article class="card">
+              <div class="card-head"><div><h2>分群失败率</h2><p>延迟不按群拆，失败率按群看</p></div><span class="badge soft">3 个群</span></div>
+              <table class="table compact">
+                <thead><tr><th>群</th><th>调用</th><th>失败</th><th>失败率</th><th>Token</th></tr></thead>
+                <tbody><tr><td>1103369527</td><td>13</td><td>0</td><td><span class="status ok">0.0%</span></td><td>48.2k</td></tr>
+                <tr><td>343850842</td><td>2</td><td>0</td><td><span class="status ok">0.0%</span></td><td>6.6k</td></tr>
+                <tr><td>869328396</td><td>1</td><td>0</td><td><span class="status ok">0.0%</span></td><td>3.3k</td></tr></tbody>
+              </table>
+            </article>
+            <article class="card">
+              <div class="card-head"><div><h2>延迟分位</h2><p>P50 / P95 / P99</p></div></div>
+              <div class="p95-grid">
+                <div><span>E2E</span><b>3.0 / 9.9 / 9.9s</b><small>收到→发出</small></div>
+                <div><span>模型</span><b>2.1 / 8.8 / 8.8s</b><small>API 调用</small></div>
+                <div><span>渲染</span><b>865ms / 1.3 / 1.3s</b><small>过滤/表情</small></div>
+                <div><span>发送</span><b>216 / 252 / 252ms</b><small>OneBot</small></div>
+              </div>
+              <p class="hint">P50=一半请求比它快；P95=95% 比它快；P99=99% 比它快。</p>
+            </article>
+          </div>
+          <article class="card">
+            <div class="card-head"><div><h2>调用明细</h2><p>点击 trace 查看单条 span</p></div><label class="search small-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input placeholder="过滤 trace / 群号 / 状态" /></label></div>
+            <table class="table">
+              <thead><tr><th>时间</th><th>Trace</th><th>来源</th><th>模型</th><th>入/出</th><th>耗时</th><th>状态</th></tr></thead>
+              <tbody>
+                <tr><td>19:02:41</td><td><code>m8k2p1</code></td><td>群 1103369527</td><td>deepseek-chat</td><td>2.1k / 320</td><td>3.0s</td><td><span class="status ok">成功</span></td></tr>
+                <tr><td>19:01:58</td><td><code>m8k2n4</code></td><td>群 1103369527</td><td>deepseek-chat</td><td>2.8k / 410</td><td>8.8s</td><td><span class="status ok">成功</span></td></tr>
+                <tr><td>18:58:12</td><td><code>m8k1x9</code></td><td>私聊</td><td>deepseek-chat</td><td>1.0k / 0</td><td>9.9s</td><td><span class="status fail">解析失败</span></td></tr>
+              </tbody>
+            </table>
+          </article>
+        </section>
+
+        <section class="page" id="page-memory">
+          <div class="page-head">
+            <div><h1>记忆库</h1><p>默认 MD；安装 qqgm-memory 后可切换 SQLite</p></div>
+            <div class="head-actions">
+              <div class="segmented"><button class="active">MD</button><button data-toast="SQLite 需要安装 qqgm-memory；默认仍用 MD">SQLite（未安装）</button></div>
+              <button class="btn primary" data-toast="新增记忆（原型）">+ 新增</button>
+            </div>
+          </div>
+          <div class="memory-note" id="memoryBackend">默认使用 MD，兼容现有记忆文件；安装数据库附属插件 <b>qqgm-memory</b> 后可切换 SQLite，迁移前会先备份。</div>
+          <div class="memory-layout">
+            <aside class="card scope-list">
+              <h3>范围</h3>
+              <button class="scope active"><span>全部</span><b>128</b></button>
+              <button class="scope"><span>群 1103369527</span><b>86</b></button>
+              <button class="scope"><span>群 343850842</span><b>24</b></button>
+              <button class="scope"><span>私聊</span><b>18</b></button>
+              <h3 class="mt">分类</h3>
+              <button class="scope"><span>偏好</span><b>42</b></button>
+              <button class="scope"><span>事实</span><b>37</b></button>
+              <button class="scope"><span>梗/黑话</span><b>28</b></button>
+              <button class="scope"><span>其他</span><b>21</b></button>
+            </aside>
+            <div class="memory-main">
+              <div class="card">
+                <div class="memory-toolbar"><label class="search wide"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input id="memorySearch" placeholder="搜索记忆内容、关键词…" /></label><select class="select"><option>最近更新</option><option>最早</option></select></div>
+                <div class="memory-list" id="memoryList">
+                  <article class="memory-item"><div class="memory-head"><span class="tag group">群 1103369527</span><span class="tag soft">偏好</span><time>12-02 18:42</time></div><p>群友偏好短句、直接给结论，不喜欢“首先/其次”这种套话。</p><div class="memory-foot"><code>#语言风格</code><code>#短句</code><span>来源：自动归纳</span><button class="link-btn" data-toast="编辑记忆（原型）">编辑</button></div></article>
+                  <article class="memory-item"><div class="memory-head"><span class="tag group">群 1103369527</span><span class="tag soft">事实</span><time>12-02 17:10</time></div><p>群主是 Miseat，主插件 1.5.3，监控用 SQLite；讨论技术时可以直接上结论。</p><div class="memory-foot"><code>#群主</code><code>#技术栈</code><span>来源：自动归纳</span><button class="link-btn" data-toast="编辑记忆（原型）">编辑</button></div></article>
+                  <article class="memory-item"><div class="memory-head"><span class="tag private">私聊</span><span class="tag soft">梗</span><time>12-01 23:18</time></div><p>“迪迦三形态”指表情包的三种选择模式：复合/候选/描述。</p><div class="memory-foot"><code>#梗</code><code>#表情包</code><span>来源：自动归纳</span><button class="link-btn" data-toast="编辑记忆（原型）">编辑</button></div></article>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" id="page-main-group">
+          <div class="page-head"><div><h1>群管</h1><p>主插件 · 命令、权限、入群与撤回</p></div><button class="btn primary" data-toast="群管配置已保存（原型）">保存群管配置</button></div>
+          <div class="config-layout">
+            <aside class="card config-nav main-nav">
+              <button class="config-plugin active" data-nav="main-group"><span class="plugin-ico slate">G</span><div><b>群管</b><small>命令/权限</small></div></button>
+              <button class="config-plugin" data-nav="main-ai"><span class="plugin-ico blue">A</span><div><b>AI 回复</b><small>触发/模型</small></div></button>
+              <button class="config-plugin" data-nav="main-moderation"><span class="plugin-ico orange">M</span><div><b>自动管控</b><small>复读/广告</small></div></button>
+              <button class="config-plugin" data-nav="main-words"><span class="plugin-ico purple">W</span><div><b>违禁词</b><small>词库/动作</small></div></button>
+            </aside>
+            <div class="card config-form">
+              <div class="form-head"><div><h2>群管</h2><p>@nestim/koishi-plugin-qq-group-manager · v1.5.3</p></div><span class="status ok">运行中</span></div>
+              <div class="form-section"><h3>基础</h3>
+                <label class="field"><span>命令前缀</span><input value="[bot]" /></label>
+                <label class="field"><span>启用群管</span><input type="checkbox" checked /></label>
+                <label class="field"><span>入群欢迎语</span><input value="欢迎新朋友，先看群规～" /></label>
+              </div>
+              <div class="form-section"><h3>权限</h3>
+                <label class="field"><span>管理员角色</span><input value="owner, admin" /></label>
+                <label class="field"><span>允许调试的用户 ID</span><input placeholder="逗号分隔" /></label>
+              </div>
+              <div class="form-section"><h3>默认动作</h3>
+                <div class="field-row"><label class="field"><span>默认禁言（秒）</span><input type="number" value="600" /></label><label class="field"><span>撤回违规消息</span><input type="checkbox" checked /></label></div>
+              </div>
+              <div class="form-foot"><span>只影响群管模块</span><div><button class="btn ghost" data-toast="已还原（原型）">还原</button><button class="btn primary" data-toast="群管配置已保存（原型）">保存</button></div></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" id="page-main-ai">
+          <div class="page-head"><div><h1>AI 回复</h1><p>主插件 · 触发、上下文、模型与人设</p></div><button class="btn primary" data-toast="AI 配置已保存（原型）">保存 AI 配置</button></div>
+          <div class="config-layout">
+            <aside class="card config-nav main-nav">
+              <button class="config-plugin" data-nav="main-group"><span class="plugin-ico slate">G</span><div><b>群管</b><small>命令/权限</small></div></button>
+              <button class="config-plugin active" data-nav="main-ai"><span class="plugin-ico blue">A</span><div><b>AI 回复</b><small>触发/模型</small></div></button>
+              <button class="config-plugin" data-nav="main-moderation"><span class="plugin-ico orange">M</span><div><b>自动管控</b><small>复读/广告</small></div></button>
+              <button class="config-plugin" data-nav="main-words"><span class="plugin-ico purple">W</span><div><b>违禁词</b><small>词库/动作</small></div></button>
+            </aside>
+            <div class="card config-form">
+              <div class="form-head"><div><h2>AI 回复</h2><p>@nestim/koishi-plugin-qq-group-manager · v1.5.3</p></div><span class="status ok">运行中</span></div>
+              <div class="form-section"><h3>触发</h3>
+                <label class="field"><span>启用 AI 回复</span><input type="checkbox" checked /></label>
+                <label class="field"><span>回复模式</span><select><option>hybrid（点名 + 概率）</option><option>mention（仅点名）</option><option>probability（仅概率）</option></select></label>
+                <div class="field-row"><label class="field"><span>消息阈值</span><input type="number" value="15" /></label><label class="field"><span>随机概率</span><input type="number" value="0.08" step="0.01" /></label></div>
+              </div>
+              <div class="form-section"><h3>上下文</h3>
+                <div class="field-row"><label class="field"><span>上下文条数</span><input type="number" value="40" /></label><label class="field"><span>最大回复字数</span><input type="number" value="120" /></label></div>
+                <label class="field"><span>记忆库参与 AI</span><input type="checkbox" checked /></label>
+              </div>
+              <div class="form-section"><h3>模型</h3>
+                <label class="field"><span>模型</span><input value="deepseek-chat" /></label>
+                <label class="field"><span>温度</span><input type="number" value="0.8" step="0.1" /></label>
+                <label class="field"><span>API Base URL</span><input value="https://api.deepseek.com" /></label>
+              </div>
+              <div class="form-foot"><span>密钥只显示掩码，不在此回传</span><div><button class="btn ghost" data-toast="已还原（原型）">还原</button><button class="btn primary" data-toast="AI 配置已保存（原型）">保存</button></div></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" id="page-main-moderation">
+          <div class="page-head"><div><h1>自动管控</h1><p>主插件 · 复读、广告、刷屏、入群审核</p></div><button class="btn primary" data-toast="管控配置已保存（原型）">保存管控配置</button></div>
+          <div class="config-layout">
+            <aside class="card config-nav main-nav">
+              <button class="config-plugin" data-nav="main-group"><span class="plugin-ico slate">G</span><div><b>群管</b><small>命令/权限</small></div></button>
+              <button class="config-plugin" data-nav="main-ai"><span class="plugin-ico blue">A</span><div><b>AI 回复</b><small>触发/模型</small></div></button>
+              <button class="config-plugin active" data-nav="main-moderation"><span class="plugin-ico orange">M</span><div><b>自动管控</b><small>复读/广告</small></div></button>
+              <button class="config-plugin" data-nav="main-words"><span class="plugin-ico purple">W</span><div><b>违禁词</b><small>词库/动作</small></div></button>
+            </aside>
+            <div class="card config-form">
+              <div class="form-head"><div><h2>自动管控</h2><p>@nestim/koishi-plugin-qq-group-manager · v1.5.3</p></div><span class="status ok">运行中</span></div>
+              <div class="form-section"><h3>群内行为</h3>
+                <label class="field"><span>复读检测</span><input type="checkbox" checked /></label>
+                <label class="field"><span>刷屏检测</span><input type="checkbox" checked /></label>
+                <label class="field"><span>广告/链接检测</span><input type="checkbox" checked /></label>
+                <div class="field-row"><label class="field"><span>刷屏阈值（条/10s）</span><input type="number" value="6" /></label><label class="field"><span>违规禁言（秒）</span><input type="number" value="600" /></label></div>
+              </div>
+              <div class="form-section"><h3>入群审核</h3>
+                <label class="field"><span>入群验证</span><select><option>数字验证码</option><option>关闭</option></select></label>
+                <label class="field"><span>超时自动拒绝（秒）</span><input type="number" value="120" /></label>
+                <label class="field"><span>黑名单自动拒绝</span><input type="checkbox" checked /></label>
+              </div>
+              <div class="form-foot"><span>管控动作会记录到违规日志</span><div><button class="btn ghost" data-toast="已还原（原型）">还原</button><button class="btn primary" data-toast="管控配置已保存（原型）">保存</button></div></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" id="page-main-words">
+          <div class="page-head"><div><h1>违禁词</h1><p>主插件 · 词库、正则与命中动作</p></div><button class="btn primary" data-toast="词库已保存（原型）">保存词库</button></div>
+          <div class="config-layout">
+            <aside class="card config-nav main-nav">
+              <button class="config-plugin" data-nav="main-group"><span class="plugin-ico slate">G</span><div><b>群管</b><small>命令/权限</small></div></button>
+              <button class="config-plugin" data-nav="main-ai"><span class="plugin-ico blue">A</span><div><b>AI 回复</b><small>触发/模型</small></div></button>
+              <button class="config-plugin" data-nav="main-moderation"><span class="plugin-ico orange">M</span><div><b>自动管控</b><small>复读/广告</small></div></button>
+              <button class="config-plugin active" data-nav="main-words"><span class="plugin-ico purple">W</span><div><b>违禁词</b><small>词库/动作</small></div></button>
+            </aside>
+            <div class="card config-form">
+              <div class="form-head"><div><h2>违禁词</h2><p>@nestim/koishi-plugin-qq-group-manager · v1.5.3</p></div><span class="status ok">运行中</span></div>
+              <div class="form-section"><h3>词库</h3>
+                <label class="field"><span>启用违禁词</span><input type="checkbox" checked /></label>
+                <label class="field"><span>匹配方式</span><select><option>包含关键词</option><option>正则表达式</option></select></label>
+                <label class="field"><span>命中动作</span><select><option>撤回 + 警告</option><option>撤回 + 禁言</option><option>仅记录</option></select></label>
+                <label class="field"><span>词条</span><textarea rows="4" placeholder="每行一个，例如：广告、加群、代练">广告
+加群
+代练</textarea></label>
+              </div>
+              <div class="form-section"><h3>当前词条</h3>
+                <div class="word-list"><span>广告 <button>×</button></span><span>加群 <button>×</button></span><span>代练 <button>×</button></span><span>刷单 <button>×</button></span><span>外挂 <button>×</button></span></div>
+              </div>
+              <div class="form-foot"><span>按群生效，支持导入/导出</span><div><button class="btn ghost" data-toast="已还原（原型）">还原</button><button class="btn primary" data-toast="词库已保存（原型）">保存</button></div></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" id="page-config">
+          <div class="page-head"><div><h1>附属配置</h1><p>所有附属插件都在这里；未安装的也会显示，可一键安装</p></div><button class="btn primary" data-toast="配置已保存（原型，不写盘）">保存配置</button></div>
+          <div class="config-layout">
+            <aside class="card config-nav">
+              <div class="config-group-label">已安装</div>
+              <button class="config-plugin active" data-config="monitor"><span class="plugin-ico blue">M</span><div><b>qqgm-monitor</b><small>监控 · 已安装</small></div></button>
+              <button class="config-plugin" data-config="meme"><span class="plugin-ico green">E</span><div><b>qqgm-meme</b><small>表情包 · 已安装</small></div></button>
+              <button class="config-plugin" data-config="chat"><span class="plugin-ico orange">S</span><div><b>qqgm-chat-style</b><small>聊天风格 · 已安装</small></div></button>
+              <button class="config-plugin" data-config="private"><span class="plugin-ico purple">P</span><div><b>qqgm-private</b><small>私聊 · 已安装</small></div></button>
+              <button class="config-plugin" data-config="webui"><span class="plugin-ico slate">W</span><div><b>qqgm-webui</b><small>本插件 · 已安装</small></div></button>
+              <div class="config-group-label">未安装</div>
+              <button class="config-plugin" data-config="memory"><span class="plugin-ico muted">R</span><div><b>qqgm-memory</b><small>记忆管理 · 未安装</small></div><span class="mini-badge">未安装</span></button>
+            </aside>
+
+            <div class="card config-form">
+              <div class="side-panel active" data-panel="monitor">
+                <div class="form-head"><div><h2>qqgm-monitor</h2><p>@nestim/koishi-plugin-qqgm-monitor · v1.0.4</p></div><span class="status ok">运行中</span></div>
+                <div class="form-section"><h3>采集</h3>
+                  <label class="field"><span>启用监控</span><input type="checkbox" checked /></label>
+                  <label class="field"><span>数据库文件</span><input value="data/qqgm-monitor.sqlite" /></label>
+                  <label class="field"><span>明细保留天数</span><input type="number" value="30" /></label>
+                </div>
+                <div class="form-section"><h3>成本</h3>
+                  <div class="field-row"><label class="field"><span>输入价格（元/百万）</span><input type="number" value="0" /></label><label class="field"><span>输出价格（元/百万）</span><input type="number" value="0" /></label></div>
+                  <p class="hint">为 0 时显示“成本未配置”，不会显示成 ¥0。</p>
+                  <label class="field"><span>余额查询厂家</span><select><option>auto（推荐）</option><option>deepseek</option><option>openrouter</option><option>moonshot</option><option>siliconflow</option><option>none</option></select></label>
+                </div>
+                <div class="form-foot"><span>保存前备份 koishi.yml</span><div><button class="btn ghost" data-toast="已还原（原型）">还原</button><button class="btn primary" data-toast="配置已保存（原型，不写盘）">保存</button></div></div>
+              </div>
+
+              <div class="side-panel" data-panel="meme">
+                <div class="form-head"><div><h2>qqgm-meme</h2><p>@nestim/koishi-plugin-qqgm-meme · v1.1.1</p></div><span class="status ok">运行中</span></div>
+                <div class="form-section"><h3>选择</h3>
+                  <label class="field"><span>选择模式</span><select><option>hybrid 复合</option><option>candidates 候选</option><option>description 描述</option></select></label>
+                  <label class="field"><span>候选数量</span><input type="number" value="3" /></label>
+                  <label class="field"><span>追加概率</span><input type="number" value="0.4" step="0.05" /></label>
+                  <label class="field"><span>最低匹配分</span><input type="number" value="1.2" step="0.1" /></label>
+                </div>
+                <div class="form-foot"><span>图库 274 张 · 目录 catalog.md</span><div><button class="btn primary" data-toast="配置已保存（原型）">保存</button></div></div>
+              </div>
+
+              <div class="side-panel" data-panel="chat">
+                <div class="form-head"><div><h2>qqgm-chat-style</h2><p>@nestim/koishi-plugin-qqgm-chat-style · v1.1.1</p></div><span class="status ok">运行中</span></div>
+                <div class="form-section"><h3>风格</h3>
+                  <label class="field"><span>主风格</span><select><option>northern-netizen-chat</option></select></label>
+                  <label class="field"><span>追加风格</span><select><option>naruto-mobile-chat</option></select></label>
+                  <label class="field"><span>追加概率</span><input type="number" value="0.3" step="0.05" /></label>
+                </div>
+                <div class="form-foot"><span>分群配置 1 个</span><div><button class="btn primary" data-toast="配置已保存（原型）">保存</button></div></div>
+              </div>
+
+              <div class="side-panel" data-panel="private">
+                <div class="form-head"><div><h2>qqgm-private</h2><p>@nestim/koishi-plugin-qqgm-private · v1.0.3</p></div><span class="status ok">运行中</span></div>
+                <div class="form-section"><h3>私聊</h3>
+                  <label class="field"><span>启用</span><input type="checkbox" checked /></label>
+                  <label class="field"><span>回复间隔（秒）</span><input type="number" value="2" /></label>
+                  <label class="field"><span>上下文字数</span><input type="number" value="20" /></label>
+                  <label class="field"><span>主动私发</span><input type="checkbox" /></label>
+                </div>
+                <div class="form-foot"><span>复用主插件模型与风格</span><div><button class="btn primary" data-toast="配置已保存（原型）">保存</button></div></div>
+              </div>
+
+              <div class="side-panel" data-panel="webui">
+                <div class="form-head"><div><h2>qqgm-webui</h2><p>@nestim/koishi-plugin-qqgm-webui · v0.1.0</p></div><span class="status ok">本插件</span></div>
+                <div class="form-section"><h3>访问</h3>
+                  <label class="field"><span>挂载路径</span><input value="/qqgm" /></label>
+                  <label class="field"><span>访问令牌</span><input type="password" value="••••••••" /></label>
+                  <label class="field"><span>允许非本机访问</span><input type="checkbox" /></label>
+                </div>
+                <div class="form-foot"><span>公网访问必须设置 token</span><div><button class="btn primary" data-toast="配置已保存（原型）">保存</button></div></div>
+              </div>
+
+              <div class="side-panel" data-panel="memory">
+                <div class="empty-install">
+                  <div class="empty-icon">+</div>
+                  <h2>未安装插件</h2>
+                  <p><b>qqgm-memory</b> 还没有安装。<br />安装后可以在这里管理记忆库、切换 SQLite、迁移 MD 数据。</p>
+                  <div class="install-actions">
+                    <button class="btn primary" data-toast="一键安装（原型）：正式版会调用安装接口">一键安装</button>
+                    <a class="btn ghost" href="https://github.com/Miseat/koishi-plugin-qqgm-memory" target="_blank" rel="noreferrer">GitHub</a>
+                    <a class="btn ghost" href="https://www.npmjs.com/package/@nestim/koishi-plugin-qqgm-memory" target="_blank" rel="noreferrer">npm</a>
+                  </div>
+                  <code class="install-code">npm i @nestim/koishi-plugin-qqgm-memory</code>
+                  <p class="hint">主插件不用改；记忆库默认仍是 MD，装完后可自行切换。</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" id="page-logs">
+          <div class="page-head"><div><h1>日志</h1><p>实时事件 + 文件日志；默认只保留最近 2000 行</p></div><div class="head-actions"><label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input id="logSearch" placeholder="过滤关键词" /></label><button class="btn ghost" data-toast="已暂停（原型）">暂停</button></div></div>
+          <div class="card log-card">
+            <div class="log-toolbar"><div class="chips"><button class="chip active">全部</button><button class="chip">INFO</button><button class="chip">WARN</button><button class="chip">ERROR</button></div><span class="log-meta">最近 2000 行 · 自动滚动</span></div>
+            <div class="log-view" id="logView">
+              <div class="log-line"><time>19:02:41.203</time><span class="lvl info">INFO</span><span class="src">qqgm-monitor</span><p>ai.request.end kind=reply status=ok model_ms=3004 usage=2.1k/320</p></div>
+              <div class="log-line"><time>19:02:40.812</time><span class="lvl info">INFO</span><span class="src">nestim-qq-group-manager</span><p>[ai] reply sent trace=m8k2p1 e2e=3021ms</p></div>
+              <div class="log-line"><time>19:01:58.442</time><span class="lvl warn">WARN</span><span class="src">qqgm-monitor</span><p>model call slow: 8.8s (trace=m8k2n4 kind=reply)</p></div>
+              <div class="log-line"><time>18:58:12.108</time><span class="lvl error">ERROR</span><span class="src">nestim-qq-group-manager</span><p>[ai] reply failed: empty response (trace=m8k1x9)</p></div>
+              <div class="log-line"><time>18:55:03.771</time><span class="lvl info">INFO</span><span class="src">qqgm-meme</span><p>sent M0107 gist=干饭快乐 tags=干饭,白饭</p></div>
+              <div class="log-line"><time>18:51:47.529</time><span class="lvl info">INFO</span><span class="src">qqgm-monitor</span><p>memory.committed scope=group:1103369527 category=偏好 chars=42</p></div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <footer class="statusbar">
+        <span><i class="pulse"></i> 127.0.0.1:5140/qqgm</span>
+        <span>SQLite · WAL</span>
+        <span>21 calls today</span>
+        <span class="right">Prototype · mock data</span>
+      </footer>
+    </main>
+  </div>
+  <div class="toast" id="toast"></div>
+  <script src="./app.js"></script>
+</body>
+</html>

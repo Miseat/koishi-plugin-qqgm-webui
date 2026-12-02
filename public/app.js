@@ -1,0 +1,156 @@
+const titles = {
+  overview: ['总览', '今天 12-02 · 数据来自 qqgm-monitor SQLite'],
+  plugins: ['插件', '自动扫描 koishi.yml 与 node_modules，只显示附属插件'],
+  monitor: ['监控', '总失败率与分群失败率；延迟按回复消息拆阶段'],
+  memory: ['记忆库', '默认 MD；安装 qqgm-memory 后可切换 SQLite'],
+  'main-group': ['群管', '主插件 · 命令、权限、入群与撤回'],
+  'main-ai': ['AI 回复', '主插件 · 触发、上下文、模型与人设'],
+  'main-moderation': ['自动管控', '主插件 · 复读、广告、刷屏、入群审核'],
+  'main-words': ['违禁词', '主插件 · 词库、正则与命中动作'],
+  config: ['附属配置', '所有附属插件都在这里；未安装的也会显示，可一键安装'],
+  logs: ['日志', '实时事件 + 文件日志；默认只保留最近 2000 行'],
+};
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+function showToast(text) {
+  const el = $('#toast');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(showToast.timer);
+  showToast.timer = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+function go(page) {
+  $$('.nav-item').forEach((item) => item.classList.toggle('active', item.dataset.page === page));
+  $$('.nav-sub').forEach((item) => item.classList.toggle('active', item.dataset.page === page));
+  $$('.page').forEach((item) => item.classList.toggle('active', item.id === `page-${page}`));
+  const meta = titles[page] || ['', ''];
+  $('#pageTitle').textContent = meta[0];
+  const sub = $('.page-head p', $(`#page-${page}`));
+  if (sub) sub.textContent = meta[1];
+  $('.content').scrollTop = 0;
+}
+
+$$('.nav-item').forEach((item) => item.addEventListener('click', () => go(item.dataset.page)));
+$$('.nav-sub').forEach((item) => item.addEventListener('click', () => go(item.dataset.page)));
+$$('[data-nav]').forEach((item) => item.addEventListener('click', (event) => {
+  event.preventDefault();
+  go(item.dataset.nav);
+}));
+$$('[data-toast]').forEach((item) => item.addEventListener('click', () => showToast(item.dataset.toast)));
+
+// side config panels
+$$('[data-config]').forEach((item) => item.addEventListener('click', () => {
+  $$('[data-config]').forEach((x) => x.classList.remove('active'));
+  item.classList.add('active');
+  const key = item.dataset.config;
+  $$('.side-panel').forEach((panel) => panel.classList.toggle('active', panel.dataset.panel === key));
+}));
+
+// monitor installed / not installed preview
+function setMonitorState(on) {
+  const monitor = $('#overview-monitor');
+  const welcome = $('#overview-welcome');
+  if (!monitor || !welcome) return;
+  monitor.hidden = !on;
+  welcome.hidden = on;
+  const title = $('#pageTitle');
+  if (title) title.textContent = '总览';
+}
+const demoNoMonitor = $('#demoNoMonitor');
+const demoMonitor = $('#demoMonitor');
+if (demoNoMonitor) demoNoMonitor.addEventListener('click', () => setMonitorState(false));
+if (demoMonitor) demoMonitor.addEventListener('click', () => setMonitorState(true));
+if (new URLSearchParams(location.search).get('monitor') === '0') setMonitorState(false);
+const initialPage = new URLSearchParams(location.search).get('page');
+if (initialPage && titles[initialPage]) go(initialPage);
+const initialConfig = new URLSearchParams(location.search).get('config');
+if (initialConfig) $('[data-config="' + initialConfig + '"]')?.click();
+
+// 真实数据：能连上 /api/overview 时覆盖 mock；没装监控就切欢迎页
+async function initRealData() {
+  try {
+    const token = new URLSearchParams(location.search).get('token') || '';
+    const res = await fetch(`api/overview${token ? `?token=${encodeURIComponent(token)}` : ''}`, { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data || !data.monitor) return;
+    setMonitorState(!!data.monitor.installed);
+    if (!data.monitor.installed) return;
+    const calls = data.monitor.calls || {};
+    const cards = $$('#overview-monitor .metric-value');
+    if (cards[0]) cards[0].innerHTML = `${calls.calls || 0} <small>次</small>`;
+    if (cards[1] && calls.calls) cards[1].innerHTML = `${((calls.ok || 0) / calls.calls * 100).toFixed(1)}<small>%</small>`;
+    if (cards[2] && data.monitor.latency?.e2e?.p95 != null) {
+      cards[2].innerHTML = `${(data.monitor.latency.e2e.p95 / 1000).toFixed(1)}<small>s</small>`;
+    }
+    if (cards[3] && data.monitor.balance) cards[3].textContent = `¥${Number(data.monitor.balance.total || 0).toFixed(2)}`;
+  } catch { /* 文件预览或未登录时保留 mock */ }
+}
+initRealData();
+
+// memory backend note
+const memoryNote = $('#memoryBackend');
+if (memoryNote) {
+  memoryNote.addEventListener('click', () => showToast('SQLite 需要安装 qqgm-memory；默认仍用 MD'));
+}
+
+// memory search
+const memorySearch = $('#memorySearch');
+if (memorySearch) {
+  memorySearch.addEventListener('input', () => {
+    const q = memorySearch.value.trim().toLowerCase();
+    $$('.memory-item').forEach((item) => {
+      item.style.display = item.textContent.toLowerCase().includes(q) ? '' : 'none';
+    });
+  });
+}
+
+// log filter
+const logSearch = $('#logSearch');
+if (logSearch) {
+  logSearch.addEventListener('input', () => {
+    const q = logSearch.value.trim().toLowerCase();
+    $$('.log-line').forEach((line) => {
+      line.style.display = line.textContent.toLowerCase().includes(q) ? '' : 'none';
+    });
+  });
+}
+$$('.chip').forEach((chip) => chip.addEventListener('click', () => {
+  $$('.chip').forEach((x) => x.classList.remove('active'));
+  chip.classList.add('active');
+  const level = chip.textContent.trim().toLowerCase();
+  $$('.log-line').forEach((line) => {
+    const lvl = $('.lvl', line)?.textContent.trim().toLowerCase() || '';
+    line.style.display = level === '全部' || lvl === level ? '' : 'none';
+  });
+}));
+
+// memory scope active
+$$('.scope').forEach((item) => item.addEventListener('click', () => {
+  $$('.scope').forEach((x) => x.classList.remove('active'));
+  item.classList.add('active');
+}));
+
+// global search: jump to plugins or filter current table
+const globalSearch = $('#globalSearch');
+if (globalSearch) {
+  globalSearch.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    const q = globalSearch.value.trim();
+    if (!q) return;
+    if (/plugin|插件/i.test(q)) { go('plugins'); return; }
+    if (/memory|记忆/i.test(q)) { go('memory'); memorySearch.value = q; memorySearch.dispatchEvent(new Event('input')); return; }
+    go('monitor');
+    const input = $('.small-search input');
+    if (input) { input.value = q; input.dispatchEvent(new Event('input')); }
+  });
+}
+
+// demo toast on save/refresh buttons
+$$('.btn.primary').forEach((btn) => btn.addEventListener('click', () => {
+  if (!btn.dataset.toast) showToast('原型交互：正式版会调用 API');
+}));
