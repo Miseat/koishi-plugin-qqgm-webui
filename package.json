@@ -1,6 +1,6 @@
 {
   "name": "@nestim/koishi-plugin-qqgm-webui",
-  "version": "0.2.21",
+  "version": "0.2.22",
   "description": "QQGM 附属 WebUI：插件识别、监控看板、记忆库、配置与日志。",
   "main": "index.js",
   "files": [
