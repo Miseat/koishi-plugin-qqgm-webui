@@ -1,6 +1,10 @@
-# qqgm-webui（原型 0.1.0）
+# qqgm-webui（0.2.8）
 
-QQGM 附属插件的图形化管理台。**当前是 UI 原型**：数据为 mock，未接真实 API、不写配置、不写记忆库。
+QQGM 附属插件的图形化管理台。
+
+- 首页、插件、监控、记忆页已接**真实只读 API**（监控 SQLite、记忆 SQLite、插件扫描）；
+- 配置写入、一键安装、完整日志 sink 还没接；
+- 默认只在 `/qqgm` 提供页面，公网访问必须设置 token。
 
 ![prototype](./prototype.png)
 
