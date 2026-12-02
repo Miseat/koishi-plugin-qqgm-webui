@@ -126,6 +126,17 @@ async function initMemoryData() {
     if (!data || !data.installed) return;
     const badge = $('.nav-badge');
     if (badge) badge.textContent = String(data.total || 0);
+    const headP = $('#page-memory .page-head p');
+    if (headP) {
+      headP.textContent = data.useSqlite
+        ? `当前 SQLite · ${data.total || 0} 条；切换前备份 koishi.yml`
+        : (data.needsMigration
+          ? `当前 MD · 识别到 ${data.md?.total || 0} 条旧记忆，可迁移到 SQLite`
+          : '当前 MD · 没有识别到旧记忆文件');
+    }
+    const segButtons = $$('#page-memory .segmented button');
+    if (segButtons[0]) segButtons[0].classList.toggle('active', !data.useSqlite);
+    if (segButtons[1]) segButtons[1].classList.toggle('active', !!data.useSqlite);
     const migrateBtn = $('#migrateMemory');
     const switchBtn = $('#switchMd');
     if (migrateBtn) migrateBtn.hidden = !data.needsMigration;
