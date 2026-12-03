@@ -457,19 +457,25 @@ $('#monitorSearch')?.addEventListener('input', (event) => {
   });
 });
 
-$('#monitorExport')?.addEventListener('click', async () => {
-  try {
-    const days = Number($('#monitorRange')?.value) || 1;
-    const data = await apiGet(`api/monitor?days=${days}`);
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `qqgm-monitor-${days}d-${Date.now()}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  } catch (error) {
-    showToast(`导出失败：${String(error.message || error)}`);
-  }
+async function downloadMonitorCsv(days) {
+  const res = await fetch(apiPath(`api/monitor/export?days=${days}&format=csv`), { cache: 'no-store' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const blob = await res.blob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  const stamp = new Date().toISOString().slice(0, 10);
+  a.download = `qqgm-monitor-${days}d-${stamp}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showToast(`已导出最近 ${days} 天监控数据`);
+}
+
+$('#monitorExport7')?.addEventListener('click', () => {
+  downloadMonitorCsv(7).catch((error) => showToast(`导出失败：${String(error.message || error)}`));
+});
+
+$('#monitorExport30')?.addEventListener('click', () => {
+  downloadMonitorCsv(30).catch((error) => showToast(`导出失败：${String(error.message || error)}`));
 });
 
 // ---------------------------------------------------------------- 记忆库

@@ -9,7 +9,7 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { Schema } = require('koishi');
-const { pluginList, monitor, monitorTrend, memory } = require('./lib/data');
+const { pluginList, monitor, monitorTrend, monitorExport, memory } = require('./lib/data');
 const { readMemoryConfig, writeMemoryConfig } = require('./lib/config');
 const { scan: scanMemoryMd } = require('./lib/memory-md');
 const { groups: mainGroups, readMainConfig, writeMainValues } = require('./lib/main-schema');
@@ -44,6 +44,14 @@ const Config = Schema.object({
   allowRemote: Schema.boolean().default(false).description('是否允许非本机访问。'),
   allowInstall: Schema.boolean().default(true).description('允许一键安装 @nestim 附属插件（npm install）。'),
   logLines: Schema.natural().default(2000).description('日志页在内存里保留的条数（50–10000），重启后重置。'),
+  monitorAutoExport: Schema.boolean().default(true)
+    .description('每天自动导出监控 CSV（7 天、30 天各一份），重启后按文件是否已存在补跑。'),
+  monitorAutoExportHour: Schema.natural().min(0).max(23).default(4)
+    .description('自动导出在每天几点后执行（0–23，默认 4 点；当天错过会补跑）。'),
+  monitorExportDir: Schema.string().default('data/qqgm-monitor-exports')
+    .description('自动导出目录，相对 Koishi 数据目录。'),
+  monitorExportRetentionDays: Schema.natural().min(1).max(3650).default(365)
+    .description('自动导出的 CSV 保留天数，默认 365 天。'),
 });
 
 const TYPES = {
@@ -53,6 +61,85 @@ const TYPES = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
 };
+
+const MONITOR_COLUMNS = [
+  ['日期', 'day'],
+  ['群号', 'group_id'],
+  ['调用', 'calls'],
+  ['成功', 'ok'],
+  ['失败', 'fail'],
+  ['超时', 'timeout'],
+  ['解析失败', 'parse_fail'],
+  ['输入Token', 'prompt_tokens'],
+  ['输出Token', 'completion_tokens'],
+  ['缓存Token', 'cache_tokens'],
+  ['推理Token', 'reasoning_tokens'],
+  ['费用', 'cost'],
+  ['重试', 'retries'],
+];
+
+function csvCell(value) {
+  const text = String(value == null ? '' : value);
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function monitorCsv(data) {
+  const lines = [MONITOR_COLUMNS.map(([title]) => csvCell(title)).join(',')];
+  const rows = Array.isArray(data.rows) ? data.rows : [];
+  for (const row of rows) {
+    lines.push(MONITOR_COLUMNS.map(([, key]) => csvCell(row[key])).join(','));
+  }
+  const totals = data.totals || {};
+  lines.push(MONITOR_COLUMNS.map(([title, key]) => (
+    key === 'day' ? '合计' : key === 'group_id' ? '' : csvCell(totals[key])
+  )).join(','));
+  return lines.join('\r\n');
+}
+
+function localDayStamp(date = new Date()) {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-');
+}
+
+/** 导出 7/30 天 CSV；按文件名幂等，重启后当天只会补一次。 */
+function exportMonitorFiles(ctx, config, logger) {
+  const files = [];
+  if (config.monitorAutoExport === false) return files;
+  const hour = Number(config.monitorAutoExportHour);
+  if (Number.isFinite(hour) && new Date().getHours() < hour) return files;
+  const exportDir = path.resolve(
+    ctx.baseDir || process.cwd(),
+    String(config.monitorExportDir || 'data/qqgm-monitor-exports'),
+  );
+  try {
+    fs.mkdirSync(exportDir, { recursive: true });
+    for (const days of [7, 30]) {
+      const file = path.join(exportDir, `qqgm-monitor-${days}d-${localDayStamp()}.csv`);
+      if (fs.existsSync(file)) continue;
+      const data = monitorExport(ctx, { days });
+      if (!data.installed) continue;
+      const temp = `${file}.tmp`;
+      fs.writeFileSync(temp, `\uFEFF${monitorCsv(data)}`, 'utf8');
+      fs.renameSync(temp, file);
+      files.push(file);
+      logger?.info?.(`[monitor-export] 已导出 ${path.basename(file)}（${data.rows.length} 行）`);
+    }
+    const cutoff = Date.now() - Math.max(1, Number(config.monitorExportRetentionDays) || 365) * 86400_000;
+    for (const name of fs.readdirSync(exportDir)) {
+      if (!/^qqgm-monitor-(7|30)d-\d{4}-\d{2}-\d{2}\.csv$/.test(name)) continue;
+      const full = path.join(exportDir, name);
+      try {
+        if (fs.statSync(full).mtimeMs < cutoff) fs.unlinkSync(full);
+      } catch { /* ignore */ }
+    }
+  } catch (error) {
+    logger?.warn?.(`[monitor-export] 自动导出失败：${String(error)}`);
+  }
+  return files;
+}
 
 function apply(ctx, config) {
   if (config.enabled === false) return;
@@ -168,6 +255,40 @@ function apply(ctx, config) {
     koa,
     monitor(ctx, { days: Number(koa.query.days) || 1 }),
   ));
+
+  ctx.server.get(`${route}/api/monitor/export`, (koa) => {
+    if (!guard(koa)) return;
+    const days = Math.max(1, Math.min(3650, Number(koa.query.days) || 7));
+    const data = monitorExport(ctx, { days });
+    if (!data.installed) {
+      koa.status = 404;
+      koa.body = { ok: false, error: data.error || '未安装 qqgm-monitor 或没有数据' };
+      return;
+    }
+    if (koa.query.format === 'json') {
+      json(koa, data);
+      return;
+    }
+    koa.set('Content-Type', 'text/csv; charset=utf-8');
+    koa.set(
+      'Content-Disposition',
+      `attachment; filename="qqgm-monitor-${days}d-${localDayStamp()}.csv"`,
+    );
+    koa.body = `\uFEFF${monitorCsv(data)}`;
+  });
+
+  // 每天自动导出 7 天 / 30 天 CSV；按文件是否存在判断，重启后会补跑当天。
+  const exportOnce = () => exportMonitorFiles(ctx, config, logger);
+  const exportTimer = setInterval(exportOnce, 10 * 60_000);
+  if (exportTimer.unref) exportTimer.unref();
+  const exportStart = setTimeout(exportOnce, 30_000);
+  if (exportStart.unref) exportStart.unref();
+  if (typeof ctx.on === 'function') {
+    ctx.on('dispose', () => {
+      clearInterval(exportTimer);
+      clearTimeout(exportStart);
+    });
+  }
 
   ctx.server.get(`${route}/api/config/main`, (koa) => {
     const schema = mainGroups();
@@ -441,4 +562,4 @@ function apply(ctx, config) {
   logger.info(`WebUI 已挂载：${route}（token=${config.token ? '已设置' : '未设置'}）`);
 }
 
-module.exports = { name, inject, Config, apply };
+module.exports = { name, inject, Config, apply, exportMonitorFiles };

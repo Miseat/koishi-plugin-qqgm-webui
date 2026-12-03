@@ -72,6 +72,10 @@ function makeKoa(req, res) {
     status: 200,
     type: '',
     body: null,
+    headers: {},
+    set(key, value) {
+      this.headers[key] = value;
+    },
     redirect(location) {
       res.statusCode = 302;
       res.setHeader('Location', location);
@@ -98,6 +102,7 @@ async function dispatch(req, res) {
   }
   if (res.writableEnded) return;
   res.statusCode = koa.status || 200;
+  for (const [key, value] of Object.entries(koa.headers || {})) res.setHeader(key, value);
   if (koa.type) res.setHeader('Content-Type', koa.type);
   const body = koa.body;
   if (body && typeof body.pipe === 'function') {
@@ -278,19 +283,31 @@ test('日志：进程内日志能通过 /api/logs 读到', async () => {
 test('监控趋势：按天聚合，支持 7/30 天', async () => {
   const { DatabaseSync } = requireMain('node:sqlite');
   const db = new DatabaseSync(path.join(temp, 'data', 'qqgm-monitor.sqlite'));
-  db.exec('CREATE TABLE calls (trace_id TEXT, kind TEXT, group_id TEXT, model TEXT, prompt_tokens INTEGER, completion_tokens INTEGER, cache_tokens INTEGER, cost REAL, retries INTEGER, model_ms REAL, status TEXT, error_kind TEXT, started_at INTEGER)');
+  db.exec('CREATE TABLE calls (trace_id TEXT, kind TEXT, group_id TEXT, model TEXT, prompt_tokens INTEGER, completion_tokens INTEGER, cache_tokens INTEGER, reasoning_tokens INTEGER, cost REAL, retries INTEGER, model_ms REAL, status TEXT, error_kind TEXT, started_at INTEGER)');
   db.exec('CREATE TABLE messages (trace_id TEXT, received_at INTEGER, e2e_ms REAL, rendered_ms REAL, send_ms REAL)');
   db.exec('CREATE TABLE balance_snapshots (currency TEXT, total REAL, at INTEGER)');
+  db.exec(`CREATE TABLE daily (
+    day TEXT NOT NULL, group_id TEXT NOT NULL DEFAULT '', calls INTEGER DEFAULT 0,
+    ok INTEGER DEFAULT 0, fail INTEGER DEFAULT 0, timeout INTEGER DEFAULT 0,
+    parse_fail INTEGER DEFAULT 0, prompt_tokens INTEGER DEFAULT 0,
+    completion_tokens INTEGER DEFAULT 0, cache_tokens INTEGER DEFAULT 0,
+    reasoning_tokens INTEGER DEFAULT 0, cost REAL DEFAULT 0, retries INTEGER DEFAULT 0,
+    PRIMARY KEY(day, group_id)
+  )`);
   const now = Date.now();
-  const insert = db.prepare('INSERT INTO calls VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
-  insert.run('trace-today', 'reply', '1103369527', 'deepseek-chat', 100, 20, 0, 0.001, 0, 2100, 'ok', null, now);
-  insert.run('trace-yesterday', 'reply', '1103369527', 'deepseek-chat', 50, 10, 0, 0.001, 0, 1800, 'ok', null, now - 86400_000);
+  const insert = db.prepare('INSERT INTO calls VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+  insert.run('trace-today', 'reply', '1103369527', 'deepseek-chat', 100, 20, 0, 0, 0.001, 0, 2100, 'ok', null, now);
+  insert.run('trace-yesterday', 'reply', '1103369527', 'deepseek-chat', 50, 10, 0, 0, 0.001, 0, 1800, 'ok', null, now - 86400_000);
   db.prepare('INSERT INTO messages VALUES (?,?,?,?,?)').run('trace-today', now, 3000, 800, 200);
   db.prepare('INSERT INTO balance_snapshots VALUES (?,?,?)').run('CNY', 15.66, now);
+  const old = new Date(now - 20 * 86400_000);
+  const oldDay = `${old.getFullYear()}-${String(old.getMonth() + 1).padStart(2, '0')}-${String(old.getDate()).padStart(2, '0')}`;
+  db.prepare(`INSERT INTO daily(day, group_id, calls, ok, fail, prompt_tokens, completion_tokens, cost)
+    VALUES(?,?,?,?,?,?,?,?)`).run(oldDay, '343850842', 4, 4, 0, 400, 100, 0.002);
   db.close();
 
   const { data } = await getJson('/qqgm/api/monitor/trend?days=7');
-  assert.equal(data.installed, true);
+  assert.equal(data.installed, true, data.error);
   assert.equal(data.points.length, 7);
   const totalCalls = data.points.reduce((sum, point) => sum + point.calls, 0);
   assert.equal(totalCalls, 2);
@@ -304,6 +321,43 @@ test('监控趋势：按天聚合，支持 7/30 天', async () => {
   assert.ok(today.data.latency.model.p50 >= 2100, '模型耗时要按 trace 关联，不能恒为 0');
   assert.ok(today.data.latency.render.p50 >= 800, '渲染耗时要有值');
   assert.equal(today.data.balance.total, 15.66);
+
+  const month = await getJson('/qqgm/api/monitor?days=30');
+  assert.equal(month.data.calls.calls, 6, '历史 daily 与原始 calls 要合并');
+  assert.equal(month.data.calls.prompt, 550);
+  assert.equal(month.data.calls.completion, 130);
+
+  const exported = await getJson('/qqgm/api/monitor/export?days=30&format=json');
+  assert.equal(exported.data.installed, true);
+  assert.equal(exported.data.totals.calls, 6);
+  assert.equal(exported.data.rows.length, 3);
+
+  const csvRes = await fetch(url('/qqgm/api/monitor/export?days=30&format=csv&token=secret-token'));
+  const csv = await csvRes.text();
+  assert.match(csv, /日期,群号,调用/);
+  assert.match(csv, /合计/);
+  assert.match(csv, new RegExp(oldDay));
+
+  const { exportMonitorFiles } = requireMain(path.join(
+    temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-webui', 'index.js',
+  ));
+  const exportConfig = {
+    monitorAutoExport: true,
+    monitorAutoExportHour: 0,
+    monitorExportDir: 'data/qqgm-monitor-exports',
+    monitorExportRetentionDays: 365,
+  };
+  const files = exportMonitorFiles({ baseDir: temp }, exportConfig, { info() {}, warn() {} });
+  assert.equal(files.length, 2, '应同时导出 7 天和 30 天');
+  assert.ok(files.some((file) => file.includes('-7d-')));
+  assert.ok(files.some((file) => file.includes('-30d-')));
+  for (const file of files) {
+    const text = fs.readFileSync(file, 'utf8');
+    assert.match(text, /日期,群号,调用/);
+    assert.match(text, /合计/);
+  }
+  const again = exportMonitorFiles({ baseDir: temp }, exportConfig, { info() {}, warn() {} });
+  assert.equal(again.length, 0, '同一天重复执行不应重复导出');
 });
 
 test('附属配置 Schema：嵌套数组/长文本识别为可视化控件', () => {

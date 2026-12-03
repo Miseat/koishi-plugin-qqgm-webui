@@ -273,7 +273,7 @@
         <section class="page" id="page-monitor">
           <div class="page-head">
             <div><h1>监控</h1><p>总失败率与分群失败率；延迟按回复消息拆阶段</p></div>
-            <div class="head-actions"><select class="select" id="monitorRange"><option value="1">今日</option><option value="7">最近 7 天</option></select><button class="btn ghost" id="monitorExport">导出 JSON</button></div>
+            <div class="head-actions"><select class="select" id="monitorRange"><option value="1">今日</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="90">最近 90 天</option></select><button class="btn ghost" id="monitorExport7">导出 7 天</button><button class="btn ghost" id="monitorExport30">导出 30 天</button></div>
           </div>
           <div class="metrics three">
             <article class="metric"><div class="metric-top"><span>调用</span><em class="trend" id="monitorRangeLabel">今日</em></div><div class="metric-value" id="monitorCalls">0</div><div class="metric-foot" id="monitorTokens">Token 0 · 成本未配置</div></article>
