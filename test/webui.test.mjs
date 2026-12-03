@@ -416,6 +416,17 @@ test('附属配置 Schema：数字 union 与 hidden 旧字段', () => {
   assert.equal(extra.itemFields.some((field) => field.key === 'probability'), false, 'hidden 字段不应出现');
 });
 
+test('chat-style 旧 amount 在读取时换算成 probability', () => {
+  const { migrateStyleAmounts } = requireMain(path.join(WEBUI, 'lib', 'plugin-config.js'));
+  const values = migrateStyleAmounts({
+    extraStyles: [{ style: 'a', amount: 75 }, { style: 'b', probability: 0.2 }],
+    groups: [{ groupId: 'g', extraStyles: [{ style: 'c', amount: 25 }] }],
+  });
+  assert.equal(values.extraStyles[0].probability, 0.75);
+  assert.equal(values.extraStyles[1].probability, 0.2);
+  assert.equal(values.groups[0].extraStyles[0].probability, 0.25);
+});
+
 test('主插件 Schema 分组可读，供图标化导航使用', async () => {
   const { data } = await getJson('/qqgm/api/config/main');
   assert.equal(data.available, true);
