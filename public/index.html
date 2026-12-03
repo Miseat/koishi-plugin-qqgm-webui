@@ -8,13 +8,14 @@
 </head>
 <body>
   <div class="app">
-    <aside class="sidebar">
+    <aside class="sidebar" id="sidebar">
       <div class="brand">
         <div class="brand-mark">Q</div>
         <div class="brand-text">
           <strong>QQGM</strong>
           <span>AI OPS</span>
         </div>
+        <button class="nav-close" id="navClose" title="关闭菜单" aria-label="关闭菜单">✕</button>
       </div>
 
       <nav class="nav">
@@ -25,7 +26,6 @@
         <button class="nav-item" data-page="plugins">
           <svg viewBox="0 0 24 24"><path d="M9 3h6v3h3a2 2 0 0 1 2 2v3h-3a3 3 0 1 0 0 6h3v3a2 2 0 0 1-2 2h-3v-3a3 3 0 1 0-6 0v3H6a2 2 0 0 1-2-2v-3H7a3 3 0 1 0 0-6H4V8a2 2 0 0 1 2-2h3V3Z"/></svg>
           <span>插件</span>
-          <em class="nav-dot"></em>
         </button>
         <button class="nav-item" data-page="monitor">
           <svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M8 16l3-5 3 2 4-7"/></svg>
@@ -52,26 +52,27 @@
       </nav>
 
       <div class="sidebar-footer">
-        <div class="sys-line"><span class="pulse"></span>系统在线 <b>5 / 5</b></div>
-        <div class="sys-meta">Koishi 4.18.11 · SQLite WAL</div>
+        <div class="sys-line"><span class="pulse" id="sysPulse"></span><span id="sysOnline">系统状态</span> <b id="sysBots">-</b></div>
+        <div class="sys-meta" id="sysMeta">Koishi · 读取中</div>
       </div>
     </aside>
+    <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
 
     <main class="main">
       <header class="topbar">
-        <div class="crumb">
-          <span class="crumb-muted">QQGM</span>
-          <span class="crumb-sep">/</span>
-          <strong id="pageTitle">总览</strong>
+        <div class="topbar-left">
+          <button class="menu-btn" id="menuBtn" title="打开菜单" aria-label="打开菜单">
+            <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <div class="crumb">
+            <span class="crumb-muted">QQGM</span>
+            <span class="crumb-sep">/</span>
+            <strong id="pageTitle">总览</strong>
+          </div>
         </div>
         <div class="top-actions">
-          <label class="search">
-            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
-            <input id="globalSearch" placeholder="搜索插件、群号、trace…" />
-          </label>
-          <span class="pill online"><i></i> Bot 在线</span>
-          <button class="icon-btn" title="刷新">⟳</button>
-          <button class="icon-btn" title="通知">◌</button>
+          <span class="pill" id="botStatus" title="Bot 连接状态"><i></i><b>检查中</b></span>
+          <button class="icon-btn" id="refreshData" title="刷新数据">⟳</button>
         </div>
       </header>
 
@@ -80,13 +81,12 @@
           <div id="overview-monitor">
           <div class="page-head">
             <div>
-              <h1>总览 <span class="proto-tag">只读</span></h1>
+              <h1>总览 <span class="proto-tag">实时</span></h1>
               <p>今天 12-02 · 数据来自 qqgm-monitor SQLite</p>
             </div>
             <div class="head-actions">
-              <button class="link-btn" id="demoNoMonitor">预览：未装监控 →</button>
-              <button class="btn ghost">导出快照</button>
-              <button class="btn primary" data-toast="已刷新（原型为 mock 数据）">刷新数据</button>
+              <button class="btn ghost" id="exportSnapshot">导出快照</button>
+              <button class="btn primary" id="refreshOverview">刷新数据</button>
             </div>
           </div>
 
@@ -120,11 +120,11 @@
           <div class="grid two">
             <article class="card chart-card">
               <div class="card-head">
-                <div><h2>调用趋势</h2><p>最近 7 天 · 调用次数 / token</p></div>
-                <select class="select tiny"><option>最近 7 天</option><option>最近 30 天</option></select>
+                <div><h2>调用趋势</h2><p id="trendSub">最近 7 天 · 调用次数 / token</p></div>
+                <select class="select tiny" id="trendRange"><option value="7">最近 7 天</option><option value="30">最近 30 天</option></select>
               </div>
               <div class="chart-legend"><span><i class="dot blue"></i>调用</span><span><i class="dot cyan"></i>token</span></div>
-              <svg class="line-chart" viewBox="0 0 720 210" preserveAspectRatio="none">
+              <svg class="line-chart" id="trendChart" viewBox="0 0 720 210" preserveAspectRatio="none">
                 <defs>
                   <linearGradient id="g1" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#5b8def" stop-opacity=".22"/><stop offset="1" stop-color="#5b8def" stop-opacity="0"/></linearGradient>
                 </defs>
@@ -134,7 +134,7 @@
                 <path class="line cyan dashed" d="M0 185 C70 175 110 180 160 150 S240 155 290 130 S380 150 430 110 S520 130 570 95 S660 90 720 70"/>
                 <g class="dots"><circle cx="130" cy="120" r="3"/><circle cx="260" cy="110" r="3"/><circle cx="390" cy="70" r="3"/><circle cx="520" cy="80" r="3"/><circle cx="660" cy="50" r="3"/></g>
               </svg>
-              <div class="axis"><span>11-26</span><span>11-27</span><span>11-28</span><span>11-29</span><span>11-30</span><span>12-01</span><span>12-02</span></div>
+              <div class="axis" id="trendAxis"><span>11-26</span><span>11-27</span><span>11-28</span><span>11-29</span><span>11-30</span><span>12-01</span><span>12-02</span></div>
             </article>
 
             <article class="card">
@@ -173,13 +173,12 @@
 
             <article class="card plugins-mini">
               <div class="card-head">
-                <div><h2>附属插件</h2><p>自动识别 · 5 个</p></div>
+                <div><h2>附属插件</h2><p id="pluginMiniCount">自动识别</p></div>
                 <button class="link-btn" data-nav="plugins">管理 →</button>
               </div>
-              <div class="plugin-line"><span class="plugin-ico blue">M</span><div><b>qqgm-monitor</b><small>监控 · 1.0.4</small></div><i class="on"></i></div>
-              <div class="plugin-line"><span class="plugin-ico green">E</span><div><b>qqgm-meme</b><small>表情包 · 1.1.1</small></div><i class="on"></i></div>
-              <div class="plugin-line"><span class="plugin-ico orange">S</span><div><b>qqgm-chat-style</b><small>聊天风格 · 1.1.1</small></div><i class="on"></i></div>
-              <div class="plugin-line"><span class="plugin-ico purple">P</span><div><b>qqgm-private</b><small>私聊 · 1.0.3</small></div><i class="on"></i></div>
+              <div id="pluginMiniList">
+                <div class="plugin-line"><span class="plugin-ico blue">M</span><div><b>qqgm-monitor</b><small>监控</small></div><i class="on"></i></div>
+              </div>
             </article>
           </div>
           <div class="overview-meta">@nestim/koishi-plugin-qq-group-manager v1.6.0 · 作者 Miseat · 监控 1.0.4</div>
@@ -194,7 +193,7 @@
                 <button class="btn primary" id="installMonitor">一键安装监控</button>
                 <a class="btn ghost" href="https://github.com/Miseat/koishi-plugin-qqgm-monitor" target="_blank" rel="noreferrer">GitHub</a>
                 <a class="btn ghost" href="https://www.npmjs.com/package/@nestim/koishi-plugin-qqgm-monitor" target="_blank" rel="noreferrer">npm</a>
-                <button class="link-btn" id="demoMonitor">预览：已装监控 →</button>
+                <button class="link-btn" id="demoMonitor" hidden>预览：已装监控 →</button>
               </div>
             </div>
 
@@ -232,9 +231,9 @@
         <section class="page" id="page-plugins">
           <div class="page-head">
             <div><h1>插件</h1><p>自动扫描 koishi.yml 与 node_modules，只显示附属插件</p></div>
-            <button class="btn primary" data-toast="已重新扫描（原型）">重新扫描</button>
+            <button class="btn primary" id="rescanPlugins">重新扫描</button>
           </div>
-          <div class="plugin-grid">
+          <div class="plugin-grid" id="pluginGrid">
             <article class="plugin-card">
               <div class="plugin-card-top"><span class="plugin-ico blue big">M</span><div><h3>qqgm-monitor</h3><p>@nestim/koishi-plugin-qqgm-monitor</p></div><span class="status ok">运行中</span></div>
               <div class="plugin-meta"><span>v1.0.4</span><span>6 个事件</span><span>SQLite</span></div>
@@ -274,43 +273,37 @@
         <section class="page" id="page-monitor">
           <div class="page-head">
             <div><h1>监控</h1><p>总失败率与分群失败率；延迟按回复消息拆阶段</p></div>
-            <div class="head-actions"><select class="select"><option>今日</option><option>最近 7 天</option></select><button class="btn ghost" data-toast="导出 CSV（原型）">导出</button></div>
+            <div class="head-actions"><select class="select" id="monitorRange"><option value="1">今日</option><option value="7">最近 7 天</option></select><button class="btn ghost" id="monitorExport">导出 JSON</button></div>
           </div>
           <div class="metrics three">
-            <article class="metric"><div class="metric-top"><span>调用</span><em class="trend">今日</em></div><div class="metric-value">21</div><div class="metric-foot">Token 61.7k · 成本未配置</div></article>
-            <article class="metric"><div class="metric-top"><span>失败率</span><em class="trend danger">19.0%</em></div><div class="metric-value">4 <small>次</small></div><div class="metric-foot">解析 4 · 超时 0 · 其他 0</div></article>
-            <article class="metric"><div class="metric-top"><span>账户消耗</span><em class="trend">DeepSeek</em></div><div class="metric-value">¥0.20</div><div class="metric-foot">余额 ¥15.86 → ¥15.66</div></article>
+            <article class="metric"><div class="metric-top"><span>调用</span><em class="trend" id="monitorRangeLabel">今日</em></div><div class="metric-value" id="monitorCalls">0</div><div class="metric-foot" id="monitorTokens">Token 0 · 成本未配置</div></article>
+            <article class="metric"><div class="metric-top"><span>失败率</span><em class="trend danger" id="monitorFailRate">0%</em></div><div class="metric-value" id="monitorFail">0 <small>次</small></div><div class="metric-foot" id="monitorFailFoot">解析 0 · 超时 0 · 其他 0</div></article>
+            <article class="metric"><div class="metric-top"><span>账户消耗</span><em class="trend">账户</em></div><div class="metric-value" id="monitorCost">—</div><div class="metric-foot" id="monitorBalance">余额未知</div></article>
           </div>
           <div class="grid two">
             <article class="card">
-              <div class="card-head"><div><h2>分群失败率</h2><p>延迟不按群拆，失败率按群看</p></div><span class="badge soft">3 个群</span></div>
+              <div class="card-head"><div><h2>分群失败率</h2><p>延迟不按群拆，失败率按群看</p></div><span class="badge soft" id="monitorGroupCount">0 个群</span></div>
               <table class="table compact">
                 <thead><tr><th>群</th><th>调用</th><th>失败</th><th>失败率</th><th>Token</th></tr></thead>
-                <tbody><tr><td>1103369527</td><td>13</td><td>0</td><td><span class="status ok">0.0%</span></td><td>48.2k</td></tr>
-                <tr><td>343850842</td><td>2</td><td>0</td><td><span class="status ok">0.0%</span></td><td>6.6k</td></tr>
-                <tr><td>869328396</td><td>1</td><td>0</td><td><span class="status ok">0.0%</span></td><td>3.3k</td></tr></tbody>
+                <tbody id="monitorGroups"><tr><td colspan="5">暂无数据</td></tr></tbody>
               </table>
             </article>
             <article class="card">
               <div class="card-head"><div><h2>延迟分位</h2><p>P50 / P95 / P99</p></div></div>
-              <div class="p95-grid">
-                <div><span>E2E</span><b>3.0 / 9.9 / 9.9s</b><small>收到→发出</small></div>
-                <div><span>模型</span><b>2.1 / 8.8 / 8.8s</b><small>API 调用</small></div>
-                <div><span>渲染</span><b>865ms / 1.3 / 1.3s</b><small>过滤/表情</small></div>
-                <div><span>发送</span><b>216 / 252 / 252ms</b><small>OneBot</small></div>
+              <div class="p95-grid" id="monitorLatency">
+                <div><span>E2E</span><b>—</b><small>收到→发出</small></div>
+                <div><span>模型</span><b>—</b><small>API 调用</small></div>
+                <div><span>渲染</span><b>—</b><small>过滤/表情</small></div>
+                <div><span>发送</span><b>—</b><small>OneBot</small></div>
               </div>
               <p class="hint">P50=一半请求比它快；P95=95% 比它快；P99=99% 比它快。</p>
             </article>
           </div>
           <article class="card">
-            <div class="card-head"><div><h2>调用明细</h2><p>点击 trace 查看单条 span</p></div><label class="search small-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input placeholder="过滤 trace / 群号 / 状态" /></label></div>
+            <div class="card-head"><div><h2>调用明细</h2><p>最近 8 次调用</p></div><label class="search small-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input id="monitorSearch" placeholder="过滤群号 / 状态" /></label></div>
             <table class="table">
               <thead><tr><th>时间</th><th>Trace</th><th>来源</th><th>模型</th><th>入/出</th><th>耗时</th><th>状态</th></tr></thead>
-              <tbody>
-                <tr><td>19:02:41</td><td><code>m8k2p1</code></td><td>群 1103369527</td><td>deepseek-chat</td><td>2.1k / 320</td><td>3.0s</td><td><span class="status ok">成功</span></td></tr>
-                <tr><td>19:01:58</td><td><code>m8k2n4</code></td><td>群 1103369527</td><td>deepseek-chat</td><td>2.8k / 410</td><td>8.8s</td><td><span class="status ok">成功</span></td></tr>
-                <tr><td>18:58:12</td><td><code>m8k1x9</code></td><td>私聊</td><td>deepseek-chat</td><td>1.0k / 0</td><td>9.9s</td><td><span class="status fail">解析失败</span></td></tr>
-              </tbody>
+              <tbody id="monitorRecent"><tr><td colspan="7">暂无数据</td></tr></tbody>
             </table>
           </article>
         </section>
@@ -361,113 +354,35 @@
         </section>
 
         <section class="page" id="page-config">
-          <div class="page-head"><div><h1>附属配置</h1><p>所有附属插件都在这里；未安装的也会显示，可一键安装</p></div><button class="btn primary" data-toast="配置已保存（原型，不写盘）">保存配置</button></div>
+          <div class="page-head"><div><h1>附属配置</h1><p>自动读取插件 Schema 与 koishi.yml；每个字段都有说明，保存前备份</p></div></div>
           <div class="config-layout">
-            <aside class="card config-nav">
-              <div class="config-group-label">已安装</div>
-              <button class="config-plugin active" data-config="monitor"><span class="plugin-ico blue">M</span><div><b>qqgm-monitor</b><small>监控 · 已安装</small></div></button>
-              <button class="config-plugin" data-config="meme"><span class="plugin-ico green">E</span><div><b>qqgm-meme</b><small>表情包 · 已安装</small></div></button>
-              <button class="config-plugin" data-config="chat"><span class="plugin-ico orange">S</span><div><b>qqgm-chat-style</b><small>聊天风格 · 已安装</small></div></button>
-              <button class="config-plugin" data-config="private"><span class="plugin-ico purple">P</span><div><b>qqgm-private</b><small>私聊 · 已安装</small></div></button>
-              <button class="config-plugin" data-config="webui"><span class="plugin-ico slate">W</span><div><b>qqgm-webui</b><small>本插件 · 已安装</small></div></button>
-              <button class="config-plugin" data-config="memory"><span class="plugin-ico muted">R</span><div><b>qqgm-memory</b><small>记忆管理 · 已安装</small></div></button>
-            </aside>
-
-            <div class="card config-form">
-              <div class="side-panel active" data-panel="monitor">
-                <div class="form-head"><div><h2>qqgm-monitor</h2><p>@nestim/koishi-plugin-qqgm-monitor · v1.0.4</p></div><span class="status ok">运行中</span></div>
-                <div class="form-section"><h3>采集</h3>
-                  <label class="field"><span>启用监控</span><input type="checkbox" checked /></label>
-                  <label class="field"><span>数据库文件</span><input value="data/qqgm-monitor.sqlite" /></label>
-                  <label class="field"><span>明细保留天数</span><input type="number" value="30" /></label>
-                </div>
-                <div class="form-section"><h3>成本</h3>
-                  <div class="field-row"><label class="field"><span>输入价格（元/百万）</span><input type="number" value="0" /></label><label class="field"><span>输出价格（元/百万）</span><input type="number" value="0" /></label></div>
-                  <p class="hint">为 0 时显示“成本未配置”，不会显示成 ¥0。</p>
-                  <label class="field"><span>余额查询厂家</span><select><option>auto（推荐）</option><option>deepseek</option><option>openrouter</option><option>moonshot</option><option>siliconflow</option><option>none</option></select></label>
-                </div>
-                <div class="form-foot"><span>保存前备份 koishi.yml</span><div><button class="btn ghost" data-toast="已还原（原型）">还原</button><button class="btn primary" data-toast="配置已保存（原型，不写盘）">保存</button></div></div>
-              </div>
-
-              <div class="side-panel" data-panel="meme">
-                <div class="form-head"><div><h2>qqgm-meme</h2><p>@nestim/koishi-plugin-qqgm-meme · v1.1.1</p></div><span class="status ok">运行中</span></div>
-                <div class="form-section"><h3>选择</h3>
-                  <label class="field"><span>选择模式</span><select><option>hybrid 复合</option><option>candidates 候选</option><option>description 描述</option></select></label>
-                  <label class="field"><span>候选数量</span><input type="number" value="3" /></label>
-                  <label class="field"><span>追加概率</span><input type="number" value="0.4" step="0.05" /></label>
-                  <label class="field"><span>最低匹配分</span><input type="number" value="1.2" step="0.1" /></label>
-                </div>
-                <div class="form-foot"><span>图库 274 张 · 目录 catalog.md</span><div><button class="btn primary" data-toast="配置已保存（原型）">保存</button></div></div>
-              </div>
-
-              <div class="side-panel" data-panel="chat">
-                <div class="form-head"><div><h2>qqgm-chat-style</h2><p>@nestim/koishi-plugin-qqgm-chat-style · v1.1.1</p></div><span class="status ok">运行中</span></div>
-                <div class="form-section"><h3>风格</h3>
-                  <label class="field"><span>主风格</span><select><option>northern-netizen-chat</option></select></label>
-                  <label class="field"><span>追加风格</span><select><option>naruto-mobile-chat</option></select></label>
-                  <label class="field"><span>追加概率</span><input type="number" value="0.3" step="0.05" /></label>
-                </div>
-                <div class="form-foot"><span>分群配置 1 个</span><div><button class="btn primary" data-toast="配置已保存（原型）">保存</button></div></div>
-              </div>
-
-              <div class="side-panel" data-panel="private">
-                <div class="form-head"><div><h2>qqgm-private</h2><p>@nestim/koishi-plugin-qqgm-private · v1.0.3</p></div><span class="status ok">运行中</span></div>
-                <div class="form-section"><h3>私聊</h3>
-                  <label class="field"><span>启用</span><input type="checkbox" checked /></label>
-                  <label class="field"><span>回复间隔（秒）</span><input type="number" value="2" /></label>
-                  <label class="field"><span>上下文字数</span><input type="number" value="20" /></label>
-                  <label class="field"><span>主动私发</span><input type="checkbox" /></label>
-                </div>
-                <div class="form-foot"><span>复用主插件模型与风格</span><div><button class="btn primary" data-toast="配置已保存（原型）">保存</button></div></div>
-              </div>
-
-              <div class="side-panel" data-panel="webui">
-                <div class="form-head"><div><h2>qqgm-webui</h2><p>@nestim/koishi-plugin-qqgm-webui · v0.1.0</p></div><span class="status ok">本插件</span></div>
-                <div class="form-section"><h3>访问</h3>
-                  <label class="field"><span>挂载路径</span><input value="/qqgm" /></label>
-                  <label class="field"><span>访问令牌</span><input type="password" value="••••••••" /></label>
-                  <label class="field"><span>允许非本机访问</span><input type="checkbox" /></label>
-                </div>
-                <div class="form-foot"><span>公网访问必须设置 token</span><div><button class="btn primary" data-toast="配置已保存（原型）">保存</button></div></div>
-              </div>
-
-              <div class="side-panel" data-panel="memory">
-                <div class="form-head"><div><h2>qqgm-memory</h2><p>@nestim/koishi-plugin-qqgm-memory · v1.0.0</p></div><span class="status ok">运行中</span></div>
-                <div class="form-section"><h3>数据库</h3>
-                  <label class="field"><span>SQLite 文件</span><input value="data/qqgm-memory.sqlite" /></label>
-                  <label class="field"><span>主插件记忆后端</span><input value="md（默认）" disabled /></label>
-                  <p class="hint">主插件当前是 MD。把主插件 <code>memoryBackend</code> 改为 <code>sqlite</code> 后，本插件才接管数据；迁移前先备份 MD。</p>
-                </div>
-                <div class="form-section"><h3>迁移</h3>
-                  <p class="hint">切到 SQLite 后执行 <code>memdb migrate</code> 导入 Memory_*.md；改回 md 可回滚。当前库 0 条。</p>
-                </div>
-                <div class="form-foot"><span>和主插件共用同一个 DB 文件</span><div><button class="btn ghost" data-toast="已还原（原型）">还原</button><button class="btn primary" data-toast="记忆配置已保存（原型）">保存</button></div></div>
-              </div>
-            </div>
+            <aside class="card config-nav" id="pluginConfigNav"><div class="schema-loading">读取插件…</div></aside>
+            <div class="card config-form" id="pluginConfigForm"><div class="schema-loading">选择一个插件</div></div>
           </div>
         </section>
 
         <section class="page" id="page-logs">
-          <div class="page-head"><div><h1>日志</h1><p>实时事件 + 文件日志；默认只保留最近 2000 行</p></div><div class="head-actions"><label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input id="logSearch" placeholder="过滤关键词" /></label><button class="btn ghost" data-toast="已暂停（原型）">暂停</button></div></div>
-          <div class="card log-card">
-            <div class="log-toolbar"><div class="chips"><button class="chip active">全部</button><button class="chip">INFO</button><button class="chip">WARN</button><button class="chip">ERROR</button></div><span class="log-meta">最近 2000 行 · 自动滚动</span></div>
-            <div class="log-view" id="logView">
-              <div class="log-line"><time>19:02:41.203</time><span class="lvl info">INFO</span><span class="src">qqgm-monitor</span><p>ai.request.end kind=reply status=ok model_ms=3004 usage=2.1k/320</p></div>
-              <div class="log-line"><time>19:02:40.812</time><span class="lvl info">INFO</span><span class="src">nestim-qq-group-manager</span><p>[ai] reply sent trace=m8k2p1 e2e=3021ms</p></div>
-              <div class="log-line"><time>19:01:58.442</time><span class="lvl warn">WARN</span><span class="src">qqgm-monitor</span><p>model call slow: 8.8s (trace=m8k2n4 kind=reply)</p></div>
-              <div class="log-line"><time>18:58:12.108</time><span class="lvl error">ERROR</span><span class="src">nestim-qq-group-manager</span><p>[ai] reply failed: empty response (trace=m8k1x9)</p></div>
-              <div class="log-line"><time>18:55:03.771</time><span class="lvl info">INFO</span><span class="src">qqgm-meme</span><p>sent M0107 gist=干饭快乐 tags=干饭,白饭</p></div>
-              <div class="log-line"><time>18:51:47.529</time><span class="lvl info">INFO</span><span class="src">qqgm-monitor</span><p>memory.committed scope=group:1103369527 category=偏好 chars=42</p></div>
+          <div class="page-head"><div><h1>日志</h1><p>进程内实时日志；默认保留最近 2000 行，可按级别和关键词过滤</p></div>
+            <div class="head-actions">
+              <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input id="logSearch" placeholder="过滤关键词" /></label>
+              <button class="btn ghost" id="logPause">暂停</button>
             </div>
+          </div>
+          <div class="card log-card">
+            <div class="log-toolbar">
+              <div class="chips" id="logChips"><button class="chip active" data-level="all">全部</button><button class="chip" data-level="info">INFO</button><button class="chip" data-level="warn">WARN</button><button class="chip" data-level="error">ERROR</button></div>
+              <span class="log-meta" id="logMeta">读取中…</span>
+            </div>
+            <div class="log-view" id="logView"><div class="log-empty">暂无日志</div></div>
           </div>
         </section>
       </div>
 
       <footer class="statusbar">
-        <span><i class="pulse"></i> 127.0.0.1:5140/qqgm</span>
-        <span>SQLite · WAL</span>
-        <span>21 calls today</span>
-        <span class="right">只读数据 · SQLite</span>
+        <span><i class="pulse" id="statusPulse"></i> <span id="statusRoute">/qqgm</span></span>
+        <span id="statusBots">Bot -</span>
+        <span id="statusCalls">-</span>
+        <span class="right" id="statusRight">读取 Koishi 状态</span>
       </footer>
     </main>
   </div>

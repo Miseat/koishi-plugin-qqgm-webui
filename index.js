@@ -1,19 +1,24 @@
 /**
- * qqgm-webui 0.2.0：静态页面 + 只读 API。
+ * qqgm-webui：静态页面 + 管理 API。
  *
- * 已接：插件扫描、监控 SQLite、记忆 SQLite、日志文件。
- * 未接：配置写回、一键安装（下一阶段，需鉴权/备份/重载）。
+ * 已接：插件扫描、监控 SQLite、记忆 SQLite、真实 Bot 状态、进程内日志、
+ *       主插件配置、附属插件 Schema 配置（含访问令牌）、监控趋势。
  */
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { Schema } = require('koishi');
-const { pluginList, monitor, memory } = require('./lib/data');
+const { pluginList, monitor, monitorTrend, memory } = require('./lib/data');
 const { readMemoryConfig, writeMemoryConfig } = require('./lib/config');
-const { scan: scanMemoryMd, scopeOfFile } = require('./lib/memory-md');
+const { scan: scanMemoryMd } = require('./lib/memory-md');
 const { groups: mainGroups, readMainConfig, writeMainValues } = require('./lib/main-schema');
+const { readPluginConfig, writePluginConfig } = require('./lib/plugin-config');
+const { botStatus } = require('./lib/bot');
+const { createLogBuffer } = require('./lib/logbuf');
 const run = promisify(execFile);
+
+const PKG = require('./package.json');
 
 async function readBody(koa) {
   const parsed = koa.request && koa.request.body;
@@ -38,6 +43,7 @@ const Config = Schema.object({
   token: Schema.string().default('').description('访问令牌；公网必须设置。'),
   allowRemote: Schema.boolean().default(false).description('是否允许非本机访问。'),
   allowInstall: Schema.boolean().default(true).description('允许一键安装 @nestim 附属插件（npm install）。'),
+  logLines: Schema.natural().default(2000).description('日志页在内存里保留的条数（50–10000），重启后重置。'),
 });
 
 const TYPES = {
@@ -59,9 +65,23 @@ function apply(ctx, config) {
     return;
   }
 
+  // 进程内日志：reggol 的全局 target，卸载时必须摘掉，避免热重载重复收集。
+  const logBuffer = createLogBuffer({ max: Number(config.logLines) || 2000 });
+  if (typeof ctx.on === 'function') {
+    ctx.on('dispose', () => {
+      try { logBuffer.dispose(); } catch { /* ignore */ }
+    });
+  }
+
   const isLocal = (koa) => {
-    const ip = String(koa.request.ip || koa.ip || '');
-    return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+    const raw = String(
+      koa.ip
+      || koa.request?.ip
+      || koa.req?.socket?.remoteAddress
+      || '',
+    );
+    const ip = raw.replace(/^::ffff:/, '');
+    return ip === '127.0.0.1' || ip === '::1' || ip === 'localhost';
   };
 
   const guard = (koa) => {
@@ -115,21 +135,39 @@ function apply(ctx, config) {
   ctx.server.get(`${route}/api/health`, (koa) => json(koa, {
     ok: true,
     name,
-    version: '0.2.23',
+    version: PKG.version,
     route,
     tokenRequired: !!config.token,
     remoteAllowed: !!config.allowRemote,
+    logs: logBuffer.available ? 'memory' : 'file',
+  }));
+
+  ctx.server.get(`${route}/api/status`, (koa) => json(koa, {
+    ...botStatus(ctx),
+    plugins: pluginList(ctx),
+    generatedAt: Date.now(),
   }));
 
   ctx.server.get(`${route}/api/overview`, (koa) => {
     json(koa, {
       plugins: pluginList(ctx),
       monitor: monitor(ctx),
+      status: botStatus(ctx),
       generatedAt: Date.now(),
     });
   });
 
   ctx.server.get(`${route}/api/plugins`, (koa) => json(koa, pluginList(ctx)));
+
+  ctx.server.get(`${route}/api/monitor/trend`, (koa) => json(
+    koa,
+    monitorTrend(ctx, Number(koa.query.days) || 7),
+  ));
+
+  ctx.server.get(`${route}/api/monitor`, (koa) => json(
+    koa,
+    monitor(ctx, { days: Number(koa.query.days) || 1 }),
+  ));
 
   ctx.server.get(`${route}/api/config/main`, (koa) => {
     const schema = mainGroups();
@@ -146,6 +184,110 @@ function apply(ctx, config) {
     const body = await readBody(koa);
     try {
       const result = writeMainValues(ctx, body.values || {});
+      json(koa, { ok: true, ...result, restartRequired: true });
+    } catch (error) {
+      koa.status = 400;
+      koa.body = { ok: false, error: String(error && error.message || error) };
+    }
+  });
+
+  // ---------------------------------------------------------------- 附属插件配置
+
+  ctx.server.get(`${route}/api/config/plugins`, (koa) => {
+    const list = pluginList(ctx);
+    json(koa, {
+      plugins: list.list.map((item) => {
+        const config = (() => {
+          try {
+            const info = readPluginConfig(ctx, item.package);
+            return {
+              installed: info.installed,
+              configured: info.configured,
+              instance: info.instance,
+              fields: info.fields.length,
+            };
+          } catch {
+            return { installed: item.installed, configured: false, instance: null, fields: 0 };
+          }
+        })();
+        return { ...item, ...config };
+      }),
+    });
+  });
+
+  ctx.server.get(`${route}/api/config/plugin`, (koa) => {
+    const pkg = String(koa.query.name || '');
+    if (!/^@nestim\/koishi-plugin-[a-z0-9-]+$/.test(pkg)) {
+      koa.status = 400;
+      koa.body = { ok: false, error: '只支持 @nestim/koishi-plugin-* 插件' };
+      return;
+    }
+    try {
+      const info = readPluginConfig(ctx, pkg);
+      // 记忆管理面板要能直接切换主插件的后端，并显示当前状态。
+      const extras = [];
+      if (pkg === '@nestim/koishi-plugin-qqgm-memory') {
+        const main = readMainConfig(ctx).values;
+        const memCfg = readMemoryConfig(ctx);
+        extras.push({
+          key: 'memoryBackend',
+          group: '与主插件联动',
+          label: '主插件记忆后端',
+          type: 'union',
+          options: ['md', 'sqlite'],
+          default: 'md',
+          value: main.memoryBackend || memCfg.backend || 'md',
+          description: '主插件 memoryBackend：改这里等于改主插件，重启后生效；切到 sqlite 后本插件才接管数据。',
+          foreign: 'main',
+        });
+        extras.push({
+          key: 'memoryDbFile',
+          group: '与主插件联动',
+          label: '主插件 SQLite 文件',
+          type: 'string',
+          default: 'data/qqgm-memory.sqlite',
+          value: main.memoryDbFile || memCfg.dbFile || 'data/qqgm-memory.sqlite',
+          description: '主插件 memoryDbFile，必须和上面的 SQLite 文件一致。',
+          foreign: 'main',
+        });
+      }
+      json(koa, { ...info, fields: [...extras, ...info.fields] });
+    } catch (error) {
+      koa.status = 400;
+      koa.body = { ok: false, error: String(error && error.message || error) };
+    }
+  });
+
+  ctx.server.post(`${route}/api/config/plugin`, async (koa) => {
+    if (!guard(koa)) return;
+    const body = await readBody(koa);
+    const pkg = String(body.name || '');
+    if (!/^@nestim\/koishi-plugin-[a-z0-9-]+$/.test(pkg)) {
+      koa.status = 400;
+      koa.body = { ok: false, error: '只支持 @nestim/koishi-plugin-* 插件' };
+      return;
+    }
+    try {
+      const values = body.values || {};
+      const local = {};
+      const foreign = {};
+      for (const [key, value] of Object.entries(values)) {
+        if (key === 'memoryBackend' || key === 'memoryDbFile') foreign[key] = value;
+        else local[key] = value;
+      }
+      const result = { keys: [] };
+      if (Object.keys(local).length) {
+        const wrote = writePluginConfig(ctx, pkg, local);
+        result.backup = wrote.backup;
+        result.instance = wrote.instance;
+        result.keys.push(...wrote.keys);
+      }
+      if (Object.keys(foreign).length) {
+        const wrote = writeMainValues(ctx, foreign);
+        result.backup = result.backup || wrote.backup;
+        result.keys.push(...wrote.keys);
+      }
+      if (!result.keys.length) throw new Error('没有可写入的字段');
       json(koa, { ok: true, ...result, restartRequired: true });
     } catch (error) {
       koa.status = 400;
@@ -232,12 +374,29 @@ function apply(ctx, config) {
   });
 
   ctx.server.get(`${route}/api/logs`, (koa) => {
+    const snapshot = logBuffer.snapshot({
+      limit: koa.query.lines || 400,
+      level: koa.query.level || '',
+      query: koa.query.q || '',
+    });
+    if (snapshot.lines.length) {
+      json(koa, { source: 'memory', ...snapshot });
+      return;
+    }
+    // 没有内存日志时回退到可选的文件日志（兼容旧部署）
     const file = path.join(ctx.baseDir || process.cwd(), 'data', 'logs', 'qqgm.log');
-    let lines = [];
+    const lines = [];
     try {
-      lines = fs.readFileSync(file, 'utf8').trim().split(/\r?\n/).slice(-200);
+      for (const line of fs.readFileSync(file, 'utf8').trim().split(/\r?\n/).slice(-400)) {
+        const match = /^\[(\d{4}-\d{2}-\d{2}[^\]]*)\]\s+(\w+)\s+([^\s]+)\s+(.*)$/.exec(line);
+        if (match) {
+          lines.push({ time: Date.parse(match[1]) || Date.now(), level: match[2].toLowerCase(), name: match[3], text: match[4] });
+        } else if (line.trim()) {
+          lines.push({ time: Date.now(), level: 'info', name: 'file', text: line });
+        }
+      }
     } catch { /* no log file */ }
-    json(koa, { file, lines });
+    json(koa, { source: 'file', lines, total: lines.length, dropped: 0, limit: 400 });
   });
 
   // 写操作下一阶段：需要 token + 备份 + schema 校验。

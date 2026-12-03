@@ -1,0 +1,314 @@
+/**
+ * WebUI 集成测试：起一个最小 HTTP 适配器，真实加载 index.js 的路由。
+ *
+ * 覆盖：Bot 状态、附属插件 Schema 配置（含访问令牌）、记忆后端联动写入、
+ *       进程内日志、监控趋势、静态页面、令牌鉴权。
+ */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { createRequire } from 'node:module';
+
+const WEBUI = path.resolve(import.meta.dirname, '..');
+const MAIN = path.resolve(WEBUI, '..', 'nestim-qq-group-manager');
+const MEMORY = path.resolve(WEBUI, '..', 'qqgm-memory');
+const requireMain = createRequire(path.join(MAIN, 'package.json'));
+
+let temp;
+let server;
+let base;
+let ctx;
+let routes = [];
+
+function junction(target, link) {
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  if (!fs.existsSync(link)) fs.symlinkSync(target, link, 'junction');
+}
+
+function copyDir(from, to) {
+  fs.mkdirSync(to, { recursive: true });
+  for (const name of fs.readdirSync(from)) {
+    const source = path.join(from, name);
+    const target = path.join(to, name);
+    if (fs.statSync(source).isDirectory()) copyDir(source, target);
+    else fs.copyFileSync(source, target);
+  }
+}
+
+function writeKoishiYml() {
+  const yml = [
+    'plugins:',
+    "  '@nestim/qq-group-manager:test1':",
+    '    enableMemory: true',
+    '    memoryBackend: md',
+    '    memoryDbFile: data/qqgm-memory.sqlite',
+    '    aiContextWindow: 30',
+    "  '@nestim/qqgm-memory:mem1':",
+    '    enabled: true',
+    '    dbFile: data/qqgm-memory.sqlite',
+    '    allowedUserIds:',
+    "      - '692400912'",
+    "  '@nestim/qqgm-webui:web1':",
+    '    enabled: true',
+    '    route: /qqgm',
+    "    token: 'secret-token'",
+    '    allowRemote: false',
+    '    logLines: 500',
+  ].join('\n') + '\n';
+  fs.writeFileSync(path.join(temp, 'koishi.yml'), yml, 'utf8');
+}
+
+function makeKoa(req, res) {
+  const url = new URL(req.url, 'http://127.0.0.1');
+  return {
+    request: req,
+    req,
+    path: url.pathname,
+    querystring: url.search.replace(/^\?/, ''),
+    query: Object.fromEntries(url.searchParams),
+    status: 200,
+    type: '',
+    body: null,
+    redirect(location) {
+      res.statusCode = 302;
+      res.setHeader('Location', location);
+      res.end();
+    },
+  };
+}
+
+async function dispatch(req, res) {
+  const url = new URL(req.url, 'http://127.0.0.1');
+  const route = routes.find((item) => item.method === req.method && item.path === url.pathname);
+  const koa = makeKoa(req, res);
+  if (!route) {
+    res.statusCode = 404;
+    res.end('not found');
+    return;
+  }
+  try {
+    await route.handler(koa);
+  } catch (error) {
+    res.statusCode = 500;
+    res.end(String(error && error.stack || error));
+    return;
+  }
+  if (res.writableEnded) return;
+  res.statusCode = koa.status || 200;
+  if (koa.type) res.setHeader('Content-Type', koa.type);
+  const body = koa.body;
+  if (body && typeof body.pipe === 'function') {
+    body.pipe(res);
+    return;
+  }
+  if (body && typeof body === 'object') {
+    if (!res.getHeader('Content-Type')) res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.end(JSON.stringify(body));
+    return;
+  }
+  res.end(body == null ? '' : String(body));
+}
+
+function url(pathname) {
+  return `${base}${pathname}`;
+}
+
+async function getJson(pathname, withToken = true) {
+  const target = withToken
+    ? `${pathname}${pathname.includes('?') ? '&' : '?'}token=secret-token`
+    : pathname;
+  const res = await fetch(url(target));
+  return { res, data: await res.json().catch(() => null) };
+}
+
+before(async () => {
+  temp = fs.mkdtempSync(path.join(os.tmpdir(), 'qqgm-webui-test-'));
+  fs.mkdirSync(path.join(temp, 'data'), { recursive: true });
+  copyDir(path.join(WEBUI, 'lib'), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-webui', 'lib'));
+  copyDir(path.join(WEBUI, 'public'), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-webui', 'public'));
+  fs.copyFileSync(path.join(WEBUI, 'index.js'), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-webui', 'index.js'));
+  fs.copyFileSync(path.join(WEBUI, 'package.json'), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-webui', 'package.json'));
+
+  junction(path.join(MAIN), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qq-group-manager'));
+  // 记忆插件复制进来，保证它 require('koishi') 能解析到临时目录里的 koishi
+  copyDir(path.join(MEMORY, 'lib'), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-memory', 'lib'));
+  fs.copyFileSync(path.join(MEMORY, 'index.js'), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-memory', 'index.js'));
+  fs.copyFileSync(path.join(MEMORY, 'package.json'), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-memory', 'package.json'));
+  junction(path.join(MAIN, 'node_modules', 'koishi'), path.join(temp, 'node_modules', 'koishi'));
+  junction(path.join(MAIN, 'node_modules', '.pnpm', 'js-yaml@4.3.2', 'node_modules', 'js-yaml'), path.join(temp, 'node_modules', 'js-yaml'));
+
+  writeKoishiYml();
+
+  routes = [];
+  ctx = {
+    baseDir: temp,
+    bots: [
+      { selfId: '3080427057', platform: 'onebot', status: 1, user: { name: 'QQGM Bot' } },
+      { selfId: '1905541431', platform: 'qq', status: 0, user: { name: 'QQ Bot' } },
+    ],
+    logger: () => ({ info() {}, warn() {}, error() {}, debug() {} }),
+    server: {
+      get(pathname, handler) { routes.push({ method: 'GET', path: pathname, handler }); },
+      post(pathname, handler) { routes.push({ method: 'POST', path: pathname, handler }); },
+    },
+    on() {},
+  };
+
+  const webui = requireMain(path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-webui', 'index.js'));
+  webui.apply(ctx, {
+    enabled: true,
+    route: '/qqgm',
+    token: 'secret-token',
+    allowRemote: false,
+    allowInstall: false,
+    logLines: 500,
+  });
+
+  server = http.createServer((req, res) => { dispatch(req, res); });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  if (server) await new Promise((resolve) => server.close(resolve));
+  if (temp) fs.rmSync(temp, { recursive: true, force: true });
+});
+
+test('静态页面：新增移动菜单，旧搜索/假状态已移除', async () => {
+  const res = await fetch(url('/qqgm/?token=secret-token'));
+  assert.equal(res.status, 200);
+  const html = await res.text();
+  assert.match(html, /id="menuBtn"/);
+  assert.match(html, /id="sidebarBackdrop"/);
+  assert.match(html, /id="botStatus"/);
+  assert.doesNotMatch(html, /globalSearch/);
+  assert.doesNotMatch(html, /nav-dot/);
+  assert.doesNotMatch(html, /Bot 在线<\/span>/);
+});
+
+test('令牌鉴权：不带 token 返回 401', async () => {
+  const res = await fetch(url('/qqgm/api/status'));
+  assert.equal(res.status, 401);
+});
+
+test('Bot 状态来自 ctx.bots，不再写死在线', async () => {
+  const { res, data } = await getJson('/qqgm/api/status');
+  assert.equal(res.status, 200);
+  assert.equal(data.total, 2);
+  assert.equal(data.online, 1);
+  assert.equal(data.onlineNow, true);
+  assert.equal(data.bots[0].statusText, '在线');
+  assert.equal(data.bots[1].statusText, '离线');
+});
+
+test('附属插件列表带安装/启用状态', async () => {
+  const { data } = await getJson('/qqgm/api/config/plugins');
+  const names = data.plugins.map((item) => item.id);
+  assert.ok(names.includes('qqgm-memory'));
+  assert.ok(names.includes('qqgm-webui'));
+  const memory = data.plugins.find((item) => item.id === 'qqgm-memory');
+  assert.equal(memory.installed, true);
+  assert.equal(memory.configured, true);
+});
+
+test('访问令牌可以读取（前端用小眼睛切换显示）', async () => {
+  const { data } = await getJson('/qqgm/api/config/plugin?name=@nestim/koishi-plugin-qqgm-webui');
+  const tokenField = data.fields.find((field) => field.key === 'token');
+  assert.ok(tokenField, '必须有 token 字段');
+  assert.equal(tokenField.sensitive, true);
+  assert.equal(data.values.token, 'secret-token');
+});
+
+test('记忆面板：主插件后端字段可选且与状态同源', async () => {
+  const { data } = await getJson('/qqgm/api/config/plugin?name=@nestim/koishi-plugin-qqgm-memory');
+  const backend = data.fields.find((field) => field.key === 'memoryBackend');
+  assert.ok(backend, '必须有主插件 memoryBackend 字段');
+  assert.equal(backend.foreign, 'main');
+  assert.deepEqual(backend.options, ['md', 'sqlite']);
+  assert.equal(backend.value, 'md');
+  const dbField = data.fields.find((field) => field.key === 'memoryDbFile');
+  assert.equal(dbField.value, 'data/qqgm-memory.sqlite');
+});
+
+test('保存记忆后端：只改主插件字段，保留其它 yaml', async () => {
+  const res = await fetch(url('/qqgm/api/config/plugin?token=secret-token'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      name: '@nestim/koishi-plugin-qqgm-memory',
+      values: { memoryBackend: 'sqlite', dbFile: 'data/qqgm-memory.sqlite' },
+    }),
+  });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.ok, true);
+  assert.ok(data.backup && fs.existsSync(data.backup));
+  const yml = fs.readFileSync(path.join(temp, 'koishi.yml'), 'utf8');
+  assert.match(yml, /memoryBackend: "sqlite"/);
+  assert.match(yml, /@nestim\/qqgm-memory:mem1/);
+  assert.match(yml, /allowedUserIds:/);
+});
+
+test('保存访问令牌后能读回新值', async () => {
+  const res = await fetch(url('/qqgm/api/config/plugin?token=secret-token'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      name: '@nestim/koishi-plugin-qqgm-webui',
+      values: { token: 'new-token-123' },
+    }),
+  });
+  assert.equal(res.status, 200);
+  const { data } = await getJson('/qqgm/api/config/plugin?name=@nestim/koishi-plugin-qqgm-webui');
+  assert.equal(data.values.token, 'new-token-123');
+});
+
+test('日志：进程内日志能通过 /api/logs 读到', async () => {
+  const Logger = requireMain('koishi').Logger;
+  new Logger('qqgm-test').info('hello from test log');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const { data } = await getJson('/qqgm/api/logs?lines=50');
+  assert.ok(data.lines.some((line) => line.text.includes('hello from test log')));
+  assert.equal(data.source, 'memory');
+});
+
+test('监控趋势：按天聚合，支持 7/30 天', async () => {
+  const { DatabaseSync } = requireMain('node:sqlite');
+  const db = new DatabaseSync(path.join(temp, 'data', 'qqgm-monitor.sqlite'));
+  db.exec('CREATE TABLE calls (trace_id TEXT, kind TEXT, group_id TEXT, model TEXT, prompt_tokens INTEGER, completion_tokens INTEGER, cache_tokens INTEGER, cost REAL, retries INTEGER, model_ms REAL, status TEXT, error_kind TEXT, started_at INTEGER)');
+  db.exec('CREATE TABLE messages (trace_id TEXT, received_at INTEGER, e2e_ms REAL, rendered_ms REAL, send_ms REAL)');
+  db.exec('CREATE TABLE balance_snapshots (currency TEXT, total REAL, at INTEGER)');
+  const now = Date.now();
+  const insert = db.prepare('INSERT INTO calls VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
+  insert.run('trace-today', 'reply', '1103369527', 'deepseek-chat', 100, 20, 0, 0.001, 0, 2100, 'ok', null, now);
+  insert.run('trace-yesterday', 'reply', '1103369527', 'deepseek-chat', 50, 10, 0, 0.001, 0, 1800, 'ok', null, now - 86400_000);
+  db.prepare('INSERT INTO messages VALUES (?,?,?,?,?)').run('trace-today', now, 3000, 800, 200);
+  db.prepare('INSERT INTO balance_snapshots VALUES (?,?,?)').run('CNY', 15.66, now);
+  db.close();
+
+  const { data } = await getJson('/qqgm/api/monitor/trend?days=7');
+  assert.equal(data.installed, true);
+  assert.equal(data.points.length, 7);
+  const totalCalls = data.points.reduce((sum, point) => sum + point.calls, 0);
+  assert.equal(totalCalls, 2);
+  const totalTokens = data.points.reduce((sum, point) => sum + point.tokens, 0);
+  assert.equal(totalTokens, 180);
+
+  const today = await getJson('/qqgm/api/monitor?days=1');
+  assert.equal(today.data.installed, true);
+  assert.equal(today.data.calls.calls, 1);
+  assert.ok(today.data.latency.e2e.p50 >= 3000, 'E2E 分位要有值');
+  assert.ok(today.data.latency.model.p50 >= 2100, '模型耗时要按 trace 关联，不能恒为 0');
+  assert.ok(today.data.latency.render.p50 >= 800, '渲染耗时要有值');
+  assert.equal(today.data.balance.total, 15.66);
+});
+
+test('主插件 Schema 分组可读，供图标化导航使用', async () => {
+  const { data } = await getJson('/qqgm/api/config/main');
+  assert.equal(data.available, true);
+  assert.ok(data.groups.length >= 8);
+  assert.ok(data.groups.every((group) => typeof group.title === 'string' && group.fields.length));
+});

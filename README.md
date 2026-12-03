@@ -1,9 +1,11 @@
-# qqgm-webui（0.2.8）
+# qqgm-webui（0.3.0）
 
 QQGM 附属插件的图形化管理台。
 
-- 首页、插件、监控、记忆页已接**真实只读 API**（监控 SQLite、记忆 SQLite、插件扫描）；
-- 配置写入、一键安装、完整日志 sink 还没接；
+- 首页、插件、监控、记忆页接**真实 API**（监控 SQLite、记忆 SQLite、插件扫描、`ctx.bots`）；
+- 主插件配置、附属插件配置、访问令牌都直接读写 `koishi.yml`（写前备份）；
+- 日志页接进程内日志缓冲，支持级别/关键词过滤与暂停；
+- 左侧导航适配手机（抽屉式），顶栏 Bot 状态来自真实连接状态；
 - 默认只在 `/qqgm` 提供页面，公网访问必须设置 token。
 
 ![prototype](./prototype.png)
@@ -72,69 +74,50 @@ QQGM 附属插件的图形化管理台。
    ```
    WebUI 读 manifest 生成入口，新插件不用改 WebUI。
 
-## 记忆库方案
+## 记忆库
 
-### 不建议直接“全量切 SQLite”
+- 主插件 `memoryBackend` 默认 `md`；切到 `sqlite` 后由 `qqgm-memory` 接管同一个数据库文件；
+- WebUI 记忆页可筛选范围/分类、搜索、查看详情；
+- 迁移 MD → SQLite 只导入不切换，切换前备份 `koishi.yml`；
+- 「附属配置 → qqgm-memory」里可以直接改主插件后端（下拉），并实时显示当前后端、SQLite 条数、MD 条数。
 
-- 老用户、现有 `Memory_<id>_群聊.md` 不能丢；
-- MD 可读、可手工修，SQLite 需要迁移/备份/回滚；
-- 两套写入同时存在会产生一致性问题。
+## 日志
 
-### 推荐
-
-主插件加一个开关：
-
-```yaml
-memoryBackend: md | sqlite   # 默认 md
-```
-
-- 抽象 `MemoryStore`：`read/write/search/append/delete/list`；
-- `md` 走现有文件；`sqlite` 走新适配器；
-- 迁移命令：`memory migrate`，先 dry-run，备份 MD，再切换；
-- 切回 `md` 仍能读旧文件；
-- 新附属插件 `qqgm-memory` 负责：列表/搜索/编辑/删除/导出/迁移/冲突合并；
-- SQLite 表：`memories(id, scope_kind, scope_id, category, content, tags, source, hash, created_at, updated_at, active)` + FTS5；
-- 主插件写入 SQLite 是同步小事务；管理插件读写同一个 DB（WAL）。
-
-不建议默认 `dual`：迁移期临时 dual 可以，长期会制造两份真相。
-
-## 日志方案
-
-Koishi 日志默认只到 stdout，WebUI 不能靠 `docker logs`（不跨平台、也不安全）。正式版需要：
-
-- 主插件/WebUI 注册一个 **文件 sink**：`data/logs/qqgm.log`（按天轮转）；
-- WebUI 读最后 2000 行，支持级别/关键词过滤；
-- 同时用 `sdk.events` 展示结构化事件（ai.request/reply/memory）。
+- WebUI 启动时给 reggol Logger 挂一个内存 target，保留最近 `logLines` 条（默认 2000）；
+- 页面支持全部 / INFO / WARN / ERROR、关键词过滤、暂停/继续、3 秒自动刷新；
+- 没有内存日志时回退读取旧的 `data/logs/qqgm.log`；
+- 插件卸载时会摘掉 target，热重载不会重复收集。
 
 ## 配置写入
 
-原型只展示表单；正式版：
-
-- 读 `koishi.yml`；
-- 只改白名单字段，改前复制 `koishi.yml.bak-<ts>`；
-- 用插件 Schema 校验，失败不写；
-- 写后只重载对应插件，不整机重启；
-- 高风险字段（API Key、权限）二次确认。
+- 读取插件导出的 `Config` Schema，字段名、类型、默认值、说明都来自源码；
+- 只改白名单字段，写前复制 `koishi.yml.bak-<ts>`；
+- 写后用 js-yaml 回读校验，失败不落盘；
+- 主插件和附属插件分开写：主插件走 `writeMainValues`，附属插件走 `writePluginConfig`；
+- 记忆面板的 `memoryBackend` / `memoryDbFile` 标为「主插件」字段，保存时写回主插件块。
 
 ## 安全
 
-- 默认只允许本机/内网；公网必须 token；
-- 所有写接口校验 token + CSRF；
-- 不提供任意 shell/文件浏览；
-- API Key 只显示掩码，不回传明文。
+- 默认只允许本机；公网访问必须设置 token；
+- 所有写接口校验 token；
+- 访问令牌在配置页可读取（管理员本来就能看到），密码框默认隐藏，点小眼睛才显示；
+- 不提供任意 shell / 文件浏览；一键安装只允许 `@nestim/koishi-plugin-*`。
 
-## 分阶段
+## 测试
 
-1. **UI 原型**（当前）：布局、页面、交互；
-2. 只读后端：插件识别、监控 SQLite、日志文件；
-3. 记忆库：主插件开关 + 迁移 + `qqgm-memory`；
-4. 配置写入：备份/校验/重载；
-5. 图表细化、移动端、审计日志。
+```sh
+npm test
+```
 
-## 需要你拍板
+测试会从相邻目录加载主插件与 `qqgm-memory`；不在同一工作区时请先把这两个仓库 clone 到同级目录。
 
-1. 左侧栏 + 顶部栏（当前）还是顶部横向导航？
-2. 深色侧栏 + 浅色内容，还是全深色？
-3. 总览卡片保留 4 个够不够？还想要“今日新增记忆/失败 Top 群”？
-4. 记忆库默认继续 MD，还是新装默认 SQLite？
-5. 配置页只做附属插件，还是也暴露主插件的高风险配置？
+`test/webui.test.mjs` 会拉起一个最小 HTTP 适配器，真实加载 `index.js` 的路由，覆盖：
+
+- 静态页面包含移动菜单、移除旧搜索/假状态；
+- 无 token 返回 401；
+- `ctx.bots` → Bot 在线/离线状态；
+- 附属插件 Schema 与当前值（含访问令牌）；
+- 记忆后端下拉与主插件字段联动写回，保留其它 YAML；
+- 进程内日志读取；
+- 监控趋势按天聚合（7 / 30 天）；
+- 主插件 Schema 分组可读。
