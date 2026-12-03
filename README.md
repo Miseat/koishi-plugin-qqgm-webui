@@ -1,4 +1,4 @@
-# qqgm-webui（0.3.1）
+# qqgm-webui（0.3.2）
 
 QQGM 附属插件的图形化管理台。
 

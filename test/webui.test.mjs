@@ -346,6 +346,22 @@ test('附属配置 Schema：嵌套数组/长文本识别为可视化控件', () 
   assert.equal(groupFields.extraStyles.json, false);
 });
 
+test('附属配置 Schema：数字 union 与 hidden 旧字段', () => {
+  const { Schema } = requireMain('koishi');
+  const { flattenFields } = requireMain(path.join(WEBUI, 'lib', 'plugin-config.js'));
+  const Style = Schema.object({
+    style: Schema.string(),
+    amount: Schema.union([Schema.const(0), Schema.const(25), Schema.const(50), Schema.const(75)]).default(50),
+    probability: Schema.number().hidden().deprecated(),
+  });
+  const fields = flattenFields(Schema.object({ extraStyles: Schema.array(Style).default([]) }));
+  const extra = fields.find((field) => field.key === 'extraStyles');
+  const amount = extra.itemFields.find((field) => field.key === 'amount');
+  assert.equal(amount.numericUnion, true);
+  assert.deepEqual(amount.options, ['0', '25', '50', '75']);
+  assert.equal(extra.itemFields.some((field) => field.key === 'probability'), false, 'hidden 字段不应出现');
+});
+
 test('主插件 Schema 分组可读，供图标化导航使用', async () => {
   const { data } = await getJson('/qqgm/api/config/main');
   assert.equal(data.available, true);

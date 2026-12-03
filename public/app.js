@@ -1345,6 +1345,7 @@ function collectSimpleValue(container, field) {
   const input = container.querySelector('input, select, textarea');
   if (!input) return undefined;
   if (field.type === 'number') return input.value === '' ? undefined : Number(input.value);
+  if (field.numericUnion) return input.value === '' ? undefined : Number(input.value);
   if (field.json) {
     try { return JSON.parse(input.value); }
     catch { throw new Error(`${field.label || field.key} 的 JSON 格式不对`); }
