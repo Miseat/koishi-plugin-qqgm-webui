@@ -476,13 +476,14 @@ $('#monitorExport')?.addEventListener('click', async () => {
 
 let memoryItems = [];
 let memoryState = null;
+const memoryQuery = { scope: '', category: '', q: '', page: 1, pageSize: 20 };
 
 function renderMemoryList(items) {
   memoryItems = items || [];
   const list = $('#memoryList');
   if (!list) return;
   if (!memoryItems.length) {
-    list.innerHTML = '<div class="memory-empty"><b>没有匹配的记忆</b><p>换个范围/分类，或先迁移 MD 到 SQLite。</p></div>';
+    list.innerHTML = '<div class="memory-empty"><b>没有匹配的记忆</b><p>换个范围/分类，或调整搜索关键词。</p></div>';
     return;
   }
   list.innerHTML = memoryItems.map((item, index) => `
@@ -497,75 +498,125 @@ function renderMemoryList(items) {
     </article>`).join('');
 }
 
-async function filterMemory(scope, category, activeButton) {
-  const search = new URLSearchParams({ limit: '200' });
-  if (scope) search.set('scope', scope);
-  if (category) search.set('category', category);
+function renderMemoryPager(data) {
+  const pager = $('#memoryPager');
+  if (!pager) return;
+  const pages = Number(data.pages) || 1;
+  const page = Number(data.page) || 1;
+  const size = Number(data.pageSize) || 20;
+  pager.innerHTML = `<div class="pager-info">筛选出 <b>${data.matched || 0}</b> 条 · 第 <b>${page}</b> / ${pages} 页</div>
+    <div class="pager-actions">
+      <select class="select tiny" id="memoryPageSize">${[10, 20, 50, 100].map((n) => `<option value="${n}" ${n === size ? 'selected' : ''}>${n} 条/页</option>`).join('')}</select>
+      <button class="btn ghost small" data-memory-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>上一页</button>
+      <button class="btn ghost small" data-memory-page="${page + 1}" ${page >= pages ? 'disabled' : ''}>下一页</button>
+    </div>`;
+  const count = $('#memoryCount');
+  if (count) count.textContent = `共 ${data.matched || 0} 条`;
+}
+
+function renderMemorySidebar(data) {
+  const scopes = $('#memoryScopes');
+  if (!scopes) return;
+  const activeScope = memoryQuery.scope;
+  const activeCategory = memoryQuery.category;
+  const buttons = [`<h3>范围</h3><button class="scope ${!activeScope && !activeCategory ? 'active' : ''}" data-scope="" data-category=""><span>全部</span><b>${data.total || 0}</b></button>`];
+  for (const item of data.scopes || []) {
+    const key = `${item.scope_kind}:${item.scope_id || ''}`;
+    const label = item.scope_kind === 'group' ? `群 ${item.scope_id}` : item.scope_kind === 'private' ? `私聊 ${item.scope_id}` : `全局 ${item.scope_id || ''}`;
+    buttons.push(`<button class="scope ${activeScope === key ? 'active' : ''}" data-scope="${key}"><span>${label}</span><b>${item.n}</b></button>`);
+  }
+  buttons.push('<h3 class="mt">分类</h3>');
+  buttons.push(`<button class="scope ${activeCategory === '' ? 'active' : ''}" data-category=""><span>全部分类</span><b>${data.scopeTotal || 0}</b></button>`);
+  for (const item of data.categories || []) {
+    const category = item.category || '未分类';
+    buttons.push(`<button class="scope ${activeCategory === category ? 'active' : ''}" data-category="${escHtml(category)}"><span>${escHtml(category)}</span><b>${item.n}</b></button>`);
+  }
+  scopes.innerHTML = buttons.join('');
+}
+
+function renderMemoryHeader(data) {
+  const badge = $('.nav-badge');
+  if (badge) badge.textContent = String(data.total || 0);
+  const headP = $('#page-memory .page-head p');
+  if (headP) {
+    headP.textContent = data.useSqlite
+      ? `当前 SQLite · ${data.total || 0} 条；切换前备份 koishi.yml`
+      : (data.md?.total
+        ? `当前 MD · 识别到 ${data.md.total} 条旧记忆，可迁移到 SQLite`
+        : '当前 MD · 没有识别到旧记忆文件');
+  }
+  const pill = $('#memoryBackendPill');
+  if (pill) {
+    pill.textContent = data.useSqlite ? `当前：SQLite · ${data.total || 0} 条` : `当前：MD · ${data.total || 0} 条`;
+    pill.classList.toggle('sqlite', !!data.useSqlite);
+  }
+  const migrateBtn = $('#migrateMemory');
+  const switchSqliteBtn = $('#switchSqlite');
+  const switchBtn = $('#switchMd');
+  if (migrateBtn) migrateBtn.hidden = !(data.md?.total > 0);
+  if (switchSqliteBtn) switchSqliteBtn.hidden = !(data.backend === 'md' && (data.sqliteTotal || 0) > 0);
+  if (switchBtn) switchBtn.hidden = data.backend !== 'sqlite';
+  const note = $('#memoryBackend');
+  if (note) {
+    note.innerHTML = data.useSqlite
+      ? '当前使用 SQLite；修改前会备份 <code>koishi.yml</code>，旧 MD 文件保留可回滚。'
+      : (data.md?.total
+        ? `当前使用 MD，识别到 ${data.md.total} 条旧记忆、${data.md.files?.length || 0} 个文件。先点“迁移 MD → SQLite”导入，再点“切换到 SQLite”；迁移不会自动切换。`
+        : '默认使用 MD；没有识别到旧记忆文件。');
+  }
+}
+
+async function loadMemory(resetPage = false) {
+  if (resetPage) memoryQuery.page = 1;
+  const params = new URLSearchParams({
+    page: String(memoryQuery.page),
+    pageSize: String(memoryQuery.pageSize),
+  });
+  if (memoryQuery.scope) params.set('scope', memoryQuery.scope);
+  if (memoryQuery.category) params.set('category', memoryQuery.category);
+  if (memoryQuery.q) params.set('q', memoryQuery.q);
   try {
-    const data = await apiGet(`api/memory?${search}`);
-    renderMemoryList(data.items || []);
-    $$('#memoryScopes .scope').forEach((btn) => btn.classList.remove('active'));
-    if (activeButton) activeButton.classList.add('active');
-  } catch { showToast('筛选失败'); }
+    const data = await apiGet(`api/memory?${params}`);
+    if (!data || !data.installed) return;
+    memoryState = data;
+    memoryItems = data.items || [];
+    renderMemoryList(memoryItems);
+    renderMemoryPager(data);
+    renderMemorySidebar(data);
+    renderMemoryHeader(data);
+  } catch {
+    showToast('记忆库读取失败');
+  }
+}
+
+async function filterMemory(scope, category) {
+  memoryQuery.scope = scope || '';
+  memoryQuery.category = category || '';
+  await loadMemory(true);
 }
 
 async function initMemoryData() {
-  try {
-    const data = await apiGet('api/memory?limit=20');
-    if (!data || !data.installed) return;
-    memoryItems = data.items || [];
-    memoryState = data;
-    const badge = $('.nav-badge');
-    if (badge) badge.textContent = String(data.total || 0);
-    const headP = $('#page-memory .page-head p');
-    if (headP) {
-      headP.textContent = data.useSqlite
-        ? `当前 SQLite · ${data.total || 0} 条；切换前备份 koishi.yml`
-        : (data.md?.total
-          ? `当前 MD · 识别到 ${data.md.total} 条旧记忆，可迁移到 SQLite`
-          : '当前 MD · 没有识别到旧记忆文件');
-    }
-    const pill = $('#memoryBackendPill');
-    if (pill) {
-      pill.textContent = data.useSqlite ? `当前：SQLite · ${data.total || 0} 条` : `当前：MD · ${data.total || 0} 条`;
-      pill.classList.toggle('sqlite', !!data.useSqlite);
-    }
-    const migrateBtn = $('#migrateMemory');
-    const switchSqliteBtn = $('#switchSqlite');
-    const switchBtn = $('#switchMd');
-    if (migrateBtn) migrateBtn.hidden = !(data.md?.total > 0);
-    if (switchSqliteBtn) switchSqliteBtn.hidden = !(data.backend === 'md' && (data.sqliteTotal || 0) > 0);
-    if (switchBtn) switchBtn.hidden = data.backend !== 'sqlite';
-    const note = $('#memoryBackend');
-    if (note) {
-      note.innerHTML = data.useSqlite
-        ? '当前使用 SQLite；修改前会备份 <code>koishi.yml</code>，旧 MD 文件保留可回滚。'
-        : (data.md?.total
-          ? `当前使用 MD，识别到 ${data.md.total} 条旧记忆、${data.md.files?.length || 0} 个文件。先点“迁移 MD → SQLite”导入，再点“切换到 SQLite”；迁移不会自动切换。`
-          : '默认使用 MD；没有识别到旧记忆文件。');
-    }
-    const scopes = $('#memoryScopes');
-    if (scopes) {
-      const buttons = [`<h3>范围</h3><button class="scope active" data-scope="" data-category=""><span>全部</span><b>${data.total || 0}</b></button>`];
-      for (const item of data.scopes || []) {
-        const label = item.scope_kind === 'group' ? `群 ${item.scope_id}` : item.scope_kind === 'private' ? `私聊 ${item.scope_id}` : `全局 ${item.scope_id || ''}`;
-        buttons.push(`<button class="scope" data-scope="${item.scope_kind}:${item.scope_id || ''}"><span>${label}</span><b>${item.n}</b></button>`);
-      }
-      buttons.push('<h3 class="mt">分类</h3>');
-      for (const item of data.categories || []) {
-        buttons.push(`<button class="scope" data-category="${escHtml(item.category)}"><span>${escHtml(item.category)}</span><b>${item.n}</b></button>`);
-      }
-      scopes.innerHTML = buttons.join('');
-    }
-    renderMemoryList(data.items);
-  } catch { /* 文件预览保留静态示例 */ }
+  await loadMemory(true);
 }
 
 $('#memoryScopes')?.addEventListener('click', (event) => {
   const btn = event.target.closest('.scope');
   if (!btn) return;
   if (btn.dataset.scope === undefined && btn.dataset.category === undefined) return;
-  filterMemory(btn.dataset.scope || '', btn.dataset.category || '', btn).catch(() => {});
+  filterMemory(btn.dataset.scope || '', btn.dataset.category || '').catch(() => {});
+});
+
+$('#memoryPager')?.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-memory-page]');
+  if (!button || button.disabled) return;
+  memoryQuery.page = Number(button.dataset.memoryPage) || 1;
+  loadMemory();
+});
+
+$('#memoryPager')?.addEventListener('change', (event) => {
+  if (event.target.id !== 'memoryPageSize') return;
+  memoryQuery.pageSize = Number(event.target.value) || 20;
+  loadMemory(true);
 });
 
 function memoryScopeLabel(item) {
@@ -751,7 +802,7 @@ function groupCardHtml(field, group = {}, collapsed = true) {
   return `<article class="group-rule" data-group-card>
     <div class="group-rule-head">
       <input class="group-rule-id" value="${escHtml(group.guildId || '')}" placeholder="群号" />
-      <button type="button" class="row-btn" data-toggle-group>${collapsed ? '展开' : '收起'}</button>
+      <button type="button" class="row-btn" data-toggle-group title="展开/收起">${collapsed ? '▸' : '▾'}</button>
       <button type="button" class="row-btn" data-remove-group>×</button>
     </div>
     <div class="group-rule-body" ${collapsed ? 'hidden' : ''}>
@@ -765,9 +816,13 @@ function renderGroupRules(field, value) {
   const groups = Array.isArray(value) ? value : [];
   const enabled = groups.length > 0;
   return `<div class="group-rules" data-group-rules>
-    <label class="switch"><input type="checkbox" data-group-enabled ${enabled ? 'checked' : ''} /><i></i><span>${enabled ? '按群号覆盖' : '未开启，使用全局配置'}</span></label>
+    <div class="group-rules-head">
+      <label class="switch"><input type="checkbox" data-group-enabled ${enabled ? 'checked' : ''} /><i></i><span>${enabled ? '按群号覆盖' : '未开启，使用全局配置'}</span></label>
+      <button type="button" class="link-btn" data-toggle-all-groups="collapse">全部收起</button>
+    </div>
+    <p class="group-rule-hint">每个群可以单独设置违禁词、白名单、禁止项与自动管控；没填的项跟随全局。</p>
     <div class="group-rules-list" ${enabled ? '' : 'hidden'}>
-      ${groups.map((group) => groupCardHtml(field, group, true)).join('')}
+      ${groups.map((group) => groupCardHtml(field, group, false)).join('')}
       <button type="button" class="link-btn" data-add-group>+ 添加群规则</button>
     </div>
   </div>`;
@@ -894,8 +949,22 @@ function renderMainGroup(index) {
       const body = toggleGroup.closest('[data-group-card]')?.querySelector('.group-rule-body');
       if (body) {
         body.hidden = !body.hidden;
-        toggleGroup.textContent = body.hidden ? '展开' : '收起';
+        toggleGroup.textContent = body.hidden ? '▸' : '▾';
       }
+      return;
+    }
+    const toggleAll = event.target.closest('[data-toggle-all-groups]');
+    if (toggleAll) {
+      const rules = toggleAll.closest('[data-group-rules]');
+      const collapse = toggleAll.dataset.toggleAllGroups === 'collapse';
+      rules?.querySelectorAll('[data-group-card]').forEach((card) => {
+        const body = card.querySelector('.group-rule-body');
+        const button = card.querySelector('[data-toggle-group]');
+        if (body) body.hidden = collapse;
+        if (button) button.textContent = collapse ? '▸' : '▾';
+      });
+      toggleAll.dataset.toggleAllGroups = collapse ? 'expand' : 'collapse';
+      toggleAll.textContent = collapse ? '全部展开' : '全部收起';
     }
   };
 
@@ -1024,6 +1093,86 @@ async function initPluginConfig(force = false) {
   }
 }
 
+const fieldRegistry = new Map();
+let fieldSeq = 0;
+
+function registerField(field) {
+  fieldSeq += 1;
+  const id = `f${fieldSeq}`;
+  fieldRegistry.set(id, field);
+  return id;
+}
+
+function listEditorHtml(field, value) {
+  const values = Array.isArray(value) ? value : [];
+  const rows = values.length
+    ? values.map((item) => {
+      const [text, score] = splitScored(item);
+      return listRowHtml(field.scored, text, score);
+    }).join('')
+    : listRowHtml(field.scored);
+  return `<div class="list-editor" data-list-key="${field.key}" data-field-id="${registerField(field)}" data-list-scored="${field.scored ? '1' : '0'}">
+    <div class="list-rows">${rows}</div>
+    <button type="button" class="link-btn add-row" data-add-row>+ 添加一行</button>
+  </div>`;
+}
+
+function objectControlHtml(field, value) {
+  const current = value == null ? (field.default ?? '') : value;
+  if (field.type === 'boolean') {
+    return `<label class="switch mini"><input type="checkbox" ${current ? 'checked' : ''} /><i></i><span>${current ? '开启' : '关闭'}</span></label>`;
+  }
+  if (field.type === 'union') {
+    const options = (field.options || []).slice();
+    if (current !== '' && !options.includes(String(current))) options.unshift(String(current));
+    const empty = field.required ? '' : (current === '' ? '<option value="" selected>（留空）</option>' : '<option value="">（留空）</option>');
+    return `<select>${empty}${options.map((opt) => `<option ${String(current) === String(opt) ? 'selected' : ''}>${escHtml(opt)}</option>`).join('')}</select>`;
+  }
+  if (field.type === 'number') {
+    return `<input type="number" value="${current === '' ? '' : escHtml(current)}" />`;
+  }
+  if (field.list) return listEditorHtml(field, current);
+  if (field.objectList) return objectListHtml(field, current);
+  if (field.long) return `<textarea rows="4">${escHtml(current)}</textarea>`;
+  return `<input type="text" value="${escHtml(current)}" />`;
+}
+
+function objectRowHtml(field, item) {
+  const data = item || {};
+  const compact = field.itemFields.length <= 2
+    && field.itemFields.every((sub) => !sub.objectList && !(sub.objectFields && sub.objectFields.length));
+  if (compact) {
+    return `<div class="kv-row" data-object-row>
+      ${field.itemFields.map((sub) => `<label class="kv-cell" data-obj-field="${sub.key}"><span>${escHtml(sub.label || sub.key)}</span>${objectControlHtml(sub, data[sub.key])}</label>`).join('')}
+      <button type="button" class="row-btn" data-remove-object title="删除">−</button>
+    </div>`;
+  }
+  const titleField = field.itemFields[0];
+  const rest = field.itemFields.slice(1);
+  return `<article class="object-card" data-object-row>
+    <div class="object-card-head">
+      <input class="object-card-title" data-object-title value="${escHtml(data[titleField.key] ?? titleField.default ?? '')}" placeholder="${escHtml(titleField.label || titleField.key)}" />
+      <button type="button" class="row-btn" data-toggle-object title="展开/收起">▸</button>
+      <button type="button" class="row-btn" data-remove-object title="删除">×</button>
+    </div>
+    <div class="object-card-body" hidden>
+      ${rest.map((sub) => `<div class="obj-field ${sub.long || sub.list || sub.objectList ? 'block' : ''}" data-obj-field="${sub.key}">
+        <span>${escHtml(sub.label || sub.key)}</span>
+        <div class="obj-control">${objectControlHtml(sub, data[sub.key])}</div>
+      </div>`).join('')}
+    </div>
+  </article>`;
+}
+
+function objectListHtml(field, value) {
+  const items = Array.isArray(value) ? value : [];
+  const rows = items.length ? items.map((item) => objectRowHtml(field, item)).join('') : objectRowHtml(field, {});
+  return `<div class="object-list" data-object-key="${field.key}" data-field-id="${registerField(field)}">
+    <div class="object-rows">${rows}</div>
+    <button type="button" class="link-btn add-row" data-add-object>+ 添加${escHtml(field.label || '一条')}</button>
+  </div>`;
+}
+
 function fieldControl(field, value) {
   const current = value == null ? (field.value ?? field.default ?? '') : value;
   if (field.type === 'boolean') {
@@ -1038,6 +1187,11 @@ function fieldControl(field, value) {
   if (field.type === 'number') {
     return `<input type="number" data-key="${field.key}" data-kind="number" value="${escHtml(current ?? field.default ?? 0)}" />`;
   }
+  if (field.list) return listEditorHtml(field, current);
+  if (field.objectList) return objectListHtml(field, current);
+  if (field.objectFields?.length) {
+    return `<div class="object-fields" data-object-fields="${field.key}" data-field-id="${registerField(field)}">${field.objectFields.map((sub) => `<div class="obj-field ${sub.long ? 'block' : ''}" data-obj-field="${sub.key}"><span>${escHtml(sub.label || sub.key)}</span><div class="obj-control">${objectControlHtml(sub, current?.[sub.key])}</div></div>`).join('')}</div>`;
+  }
   if (field.json) {
     const val = field.type === 'array' && !Array.isArray(current) ? [] : (current || (field.type === 'array' ? [] : {}));
     return `<textarea rows="4" class="json-input" data-key="${field.key}" data-kind="json">${escHtml(JSON.stringify(val, null, 2))}</textarea>`;
@@ -1049,7 +1203,7 @@ function fieldControl(field, value) {
     </div>`;
   }
   if (field.long) {
-    return `<textarea rows="6" data-key="${field.key}" data-kind="string">${escHtml(current ?? field.default ?? '')}</textarea>`;
+    return `<textarea rows="8" data-key="${field.key}" data-kind="string">${escHtml(current ?? field.default ?? '')}</textarea>`;
   }
   return `<input type="text" data-key="${field.key}" data-kind="string" value="${escHtml(current ?? field.default ?? '')}" />`;
 }
@@ -1094,15 +1248,20 @@ async function openPluginConfig(pkg) {
     return;
   }
   const badges = `<span class="status ${info.configured ? 'ok' : 'warn'}">${info.configured ? '已启用' : '未启用'}</span>`;
+  fieldRegistry.clear();
+  fieldSeq = 0;
   const fieldHtml = groupFields(info.fields).map(([group, fields]) => `<div class="form-section"><h3>${escHtml(group)}</h3>`
-    + fields.map((field) => `<div class="schema-field ${field.long ? 'long' : ''}">
+    + fields.map((field) => {
+      const wide = field.long || field.list || field.objectList;
+      return `<div class="schema-field ${wide ? 'long' : ''}">
         <div class="schema-field-info">
           <div class="schema-field-title">${escHtml(field.label || field.key)}</div>
           ${field.description ? `<p class="schema-field-desc">${escHtml(field.description)}</p>` : ''}
           <code class="schema-field-key">${escHtml(field.key)}${field.foreign ? ' · 主插件' : ''}</code>
         </div>
-        <div class="schema-field-control">${fieldControl(field, info.values[field.key])}</div>
-      </div>`).join('')
+        <div class="schema-field-control" data-plugin-field="${field.key}" data-field-id="${registerField(field)}">${fieldControl(field, info.values[field.key])}</div>
+      </div>`;
+    }).join('')
     + '</div>').join('');
   form.innerHTML = `<div class="form-head"><div><h2>${escHtml(info.title || info.name)}</h2><p>${escHtml(info.name)} · v${escHtml(info.version || '未知')}${info.instance ? ` · ${escHtml(info.instance)}` : ''}</p></div>${badges}</div>`
     + (pkg === '@nestim/koishi-plugin-qqgm-memory' ? '<div class="sync-note" id="memorySyncNote">记忆后端状态读取中…</div>' : '')
@@ -1116,6 +1275,44 @@ async function openPluginConfig(pkg) {
     input.type = show ? 'text' : 'password';
     btn.innerHTML = show ? EYE_OFF_ICON : EYE_ICON;
   }));
+  form.onclick = (event) => {
+    const addRow = event.target.closest('[data-add-row]');
+    if (addRow) {
+      const editor = addRow.closest('.list-editor');
+      const field = fieldRegistry.get(editor?.dataset.fieldId);
+      if (editor && field) editor.querySelector('.list-rows').insertAdjacentHTML('beforeend', listRowHtml(field.scored));
+      return;
+    }
+    const removeRow = event.target.closest('[data-remove-row]');
+    if (removeRow) {
+      const editor = removeRow.closest('.list-editor');
+      removeRow.closest('.list-row')?.remove();
+      if (editor && !editor.querySelector('.list-row')) {
+        const field = fieldRegistry.get(editor.dataset.fieldId);
+        editor.querySelector('.list-rows').innerHTML = listRowHtml(field ? field.scored : false);
+      }
+      return;
+    }
+    const addObject = event.target.closest('[data-add-object]');
+    if (addObject) {
+      const list = addObject.closest('[data-object-key]');
+      const field = fieldRegistry.get(list?.dataset.fieldId);
+      if (list && field) list.querySelector(':scope > .object-rows').insertAdjacentHTML('beforeend', objectRowHtml(field, {}));
+      return;
+    }
+    const removeObject = event.target.closest('[data-remove-object]');
+    if (removeObject) {
+      removeObject.closest('[data-object-row]')?.remove();
+      return;
+    }
+    const toggleObject = event.target.closest('[data-toggle-object]');
+    if (toggleObject) {
+      const body = toggleObject.closest('.object-card')?.querySelector('.object-card-body');
+      if (!body) return;
+      body.hidden = !body.hidden;
+      toggleObject.textContent = body.hidden ? '▸' : '▾';
+    }
+  };
   form.onchange = (event) => {
     if (event.target.matches('.switch input')) {
       const text = event.target.parentElement?.querySelector('span');
@@ -1139,17 +1336,75 @@ async function updateMemorySyncNote() {
   }
 }
 
+function collectSimpleValue(container, field) {
+  if (!container) return undefined;
+  if (field.type === 'boolean') {
+    const checkbox = container.querySelector('input[type="checkbox"]');
+    return checkbox ? !!checkbox.checked : undefined;
+  }
+  const input = container.querySelector('input, select, textarea');
+  if (!input) return undefined;
+  if (field.type === 'number') return input.value === '' ? undefined : Number(input.value);
+  if (field.json) {
+    try { return JSON.parse(input.value); }
+    catch { throw new Error(`${field.label || field.key} 的 JSON 格式不对`); }
+  }
+  return input.value;
+}
+
+function collectObjectList(container, field) {
+  if (!container) return [];
+  const rows = [...container.querySelectorAll(':scope > .object-rows > [data-object-row]')];
+  const result = [];
+  for (const row of rows) {
+    const item = {};
+    const isCompact = row.classList.contains('kv-row');
+    if (!isCompact && field.itemFields[0]) {
+      const title = row.querySelector('.object-card-title');
+      if (title) item[field.itemFields[0].key] = title.value;
+    }
+    const cells = isCompact
+      ? [...row.querySelectorAll(':scope > [data-obj-field]')]
+      : [...row.querySelectorAll(':scope > .object-card-body > [data-obj-field]')];
+    for (const cell of cells) {
+      const sub = field.itemFields.find((entry) => entry.key === cell.dataset.objField);
+      if (!sub) continue;
+      let value;
+      if (sub.list) value = collectList(cell.querySelector('[data-list-key]'), sub);
+      else if (sub.objectList) value = collectObjectList(cell.querySelector('[data-object-key]'), sub);
+      else value = collectSimpleValue(cell, sub);
+      if (value !== undefined) item[sub.key] = value;
+    }
+    if (Object.keys(item).length) result.push(item);
+  }
+  return result;
+}
+
+function collectObjectFields(container, field) {
+  const item = {};
+  for (const sub of field.objectFields || []) {
+    const cell = container.querySelector(`:scope > [data-obj-field="${sub.key}"]`);
+    if (!cell) continue;
+    let value;
+    if (sub.list) value = collectList(cell.querySelector('[data-list-key]'), sub);
+    else if (sub.objectList) value = collectObjectList(cell.querySelector('[data-object-key]'), sub);
+    else value = collectSimpleValue(cell, sub);
+    if (value !== undefined) item[sub.key] = value;
+  }
+  return item;
+}
+
 function collectPluginValues(form, info) {
   const values = {};
   for (const field of info.fields) {
-    const input = form.querySelector(`[data-key="${field.key}"]`);
-    if (!input) continue;
-    if (field.type === 'boolean') values[field.key] = !!input.checked;
-    else if (field.type === 'number') values[field.key] = Number(input.value);
-    else if (field.json) {
-      try { values[field.key] = JSON.parse(input.value); }
-      catch { throw new Error(`${field.label || field.key} 的 JSON 格式不对`); }
-    } else values[field.key] = input.value;
+    const cell = form.querySelector(`[data-plugin-field="${field.key}"]`);
+    if (!cell) continue;
+    let value;
+    if (field.list) value = collectList(cell.querySelector('[data-list-key]'), field);
+    else if (field.objectList) value = collectObjectList(cell.querySelector('[data-object-key]'), field);
+    else if (field.objectFields?.length) value = collectObjectFields(cell, field);
+    else value = collectSimpleValue(cell, field);
+    if (value !== undefined) values[field.key] = value;
   }
   return values;
 }
@@ -1261,12 +1516,14 @@ setInterval(() => {
 // ---------------------------------------------------------------- 记忆库搜索与其它
 
 const memorySearch = $('#memorySearch');
+let memorySearchTimer = null;
 if (memorySearch) {
   memorySearch.addEventListener('input', () => {
-    const q = memorySearch.value.trim().toLowerCase();
-    $$('.memory-item').forEach((item) => {
-      item.style.display = item.textContent.toLowerCase().includes(q) ? '' : 'none';
-    });
+    clearTimeout(memorySearchTimer);
+    memorySearchTimer = setTimeout(() => {
+      memoryQuery.q = memorySearch.value.trim();
+      loadMemory(true);
+    }, 300);
   });
 }
 

@@ -306,9 +306,76 @@ test('监控趋势：按天聚合，支持 7/30 天', async () => {
   assert.equal(today.data.balance.total, 15.66);
 });
 
+test('附属配置 Schema：嵌套数组/长文本识别为可视化控件', () => {
+  const { Schema } = requireMain('koishi');
+  const { flattenFields } = requireMain(path.join(WEBUI, 'lib', 'plugin-config.js'));
+  const Extra = Schema.object({
+    style: Schema.string(),
+    probability: Schema.number(),
+    enabled: Schema.boolean(),
+  });
+  const Group = Schema.object({
+    groupId: Schema.string().required(),
+    systemPrompt: Schema.string().role('textarea'),
+    extraStyles: Schema.array(Extra),
+  });
+  const Config = Schema.object({
+    groups: Schema.array(Group).default([]),
+    bannedPatterns: Schema.array(String).default([]),
+    replacements: Schema.array(Schema.object({ from: Schema.string(), to: Schema.string() })).default([]),
+    glossary: Schema.array(Schema.object({ term: Schema.string(), meaning: Schema.string() })).default([]),
+  });
+  const fields = flattenFields(Config);
+  const byKey = Object.fromEntries(fields.map((field) => [field.key, field]));
+
+  assert.equal(byKey.bannedPatterns.list, true);
+  assert.equal(byKey.bannedPatterns.json, false);
+
+  assert.equal(byKey.replacements.objectList, true);
+  assert.equal(byKey.replacements.json, false);
+  assert.deepEqual(byKey.replacements.itemFields.map((field) => field.label), ['原文', '替换为']);
+
+  assert.equal(byKey.glossary.objectList, true);
+  assert.equal(byKey.glossary.itemFields.every((field) => field.type === 'string'), true);
+
+  assert.equal(byKey.groups.objectList, true);
+  const groupFields = Object.fromEntries(byKey.groups.itemFields.map((field) => [field.key, field]));
+  assert.equal(groupFields.systemPrompt.long, true);
+  assert.equal(groupFields.extraStyles.objectList, true);
+  assert.equal(groupFields.extraStyles.itemFields.length, 3);
+  assert.equal(groupFields.extraStyles.json, false);
+});
+
 test('主插件 Schema 分组可读，供图标化导航使用', async () => {
   const { data } = await getJson('/qqgm/api/config/main');
   assert.equal(data.available, true);
   assert.ok(data.groups.length >= 8);
   assert.ok(data.groups.every((group) => typeof group.title === 'string' && group.fields.length));
+});
+
+test('记忆库分页与分类筛选', async () => {
+  const { DatabaseSync } = requireMain('node:sqlite');
+  const db = new DatabaseSync(path.join(temp, 'data', 'qqgm-memory.sqlite'));
+  db.exec(`CREATE TABLE memories (id INTEGER PRIMARY KEY AUTOINCREMENT, scope_kind TEXT NOT NULL, scope_id TEXT NOT NULL DEFAULT '', category TEXT, label TEXT, content TEXT NOT NULL, hash TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1)`);
+  const insert = db.prepare('INSERT INTO memories (scope_kind,scope_id,category,label,content,hash,created_at,updated_at,active) VALUES (?,?,?,?,?,?,?,?,1)');
+  const now = Date.now();
+  for (let i = 0; i < 18; i += 1) {
+    const category = i % 3 === 0 ? '长期话题' : (i % 3 === 1 ? '群内黑话' : '人物关系');
+    insert.run('group', '1103369527', category, '自动归纳', `测试记忆 ${i}`, `h${i}`, now - i * 1000, now - i * 1000);
+  }
+  db.close();
+
+  const page2 = await getJson('/qqgm/api/memory?page=2&pageSize=10');
+  assert.equal(page2.data.matched, 18);
+  assert.equal(page2.data.pages, 2);
+  assert.equal(page2.data.page, 2);
+  assert.equal(page2.data.items.length, 8);
+
+  const last = await getJson('/qqgm/api/memory?page=99&pageSize=10');
+  assert.equal(last.data.page, 2);
+
+  const jargon = await getJson(`/qqgm/api/memory?category=${encodeURIComponent('群内黑话')}&pageSize=10`);
+  assert.equal(jargon.data.matched, 6);
+  assert.ok(jargon.data.items.every((item) => item.category === '群内黑话'));
+  assert.equal(jargon.data.categories.find((item) => item.category === '群内黑话').n, 6);
 });

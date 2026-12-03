@@ -300,7 +300,8 @@ function apply(ctx, config) {
       scope: koa.query.scope || '',
       query: koa.query.q || '',
       category: koa.query.category || '',
-      limit: koa.query.limit || 50,
+      page: koa.query.page || 1,
+      pageSize: koa.query.pageSize || koa.query.limit || 20,
     }));
   });
 

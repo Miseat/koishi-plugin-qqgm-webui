@@ -334,12 +334,11 @@
             </aside>
             <div class="memory-main">
               <div class="card">
-                <div class="memory-toolbar"><label class="search wide"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input id="memorySearch" placeholder="搜索记忆内容、关键词…" /></label><select class="select"><option>最近更新</option><option>最早</option></select></div>
+                <div class="memory-toolbar"><label class="search wide"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input id="memorySearch" placeholder="搜索记忆内容、关键词…" /></label><span class="memory-count" id="memoryCount">-</span></div>
                 <div class="memory-list" id="memoryList">
                   <article class="memory-item"><div class="memory-head"><span class="tag group">群 1103369527</span><span class="tag soft">偏好</span><time>12-02 18:42</time></div><p>群友偏好短句、直接给结论，不喜欢“首先/其次”这种套话。</p><div class="memory-foot"><code>#语言风格</code><code>#短句</code><span>来源：自动归纳</span><button class="link-btn" data-toast="编辑记忆（原型）">编辑</button></div></article>
-                  <article class="memory-item"><div class="memory-head"><span class="tag group">群 1103369527</span><span class="tag soft">事实</span><time>12-02 17:10</time></div><p>群主是 Miseat，主插件 1.5.3，监控用 SQLite；讨论技术时可以直接上结论。</p><div class="memory-foot"><code>#群主</code><code>#技术栈</code><span>来源：自动归纳</span><button class="link-btn" data-toast="编辑记忆（原型）">编辑</button></div></article>
-                  <article class="memory-item"><div class="memory-head"><span class="tag private">私聊</span><span class="tag soft">梗</span><time>12-01 23:18</time></div><p>“迪迦三形态”指表情包的三种选择模式：复合/候选/描述。</p><div class="memory-foot"><code>#梗</code><code>#表情包</code><span>来源：自动归纳</span><button class="link-btn" data-toast="编辑记忆（原型）">编辑</button></div></article>
                 </div>
+                <div class="memory-pager" id="memoryPager"></div>
               </div>
             </div>
           </div>

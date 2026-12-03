@@ -15,6 +15,8 @@ import { createRequire } from 'node:module';
 const WEBUI = path.resolve(import.meta.dirname, '..');
 const MAIN = path.resolve(WEBUI, '..', 'nestim-qq-group-manager');
 const MEMORY = path.resolve(WEBUI, '..', 'qqgm-memory');
+const CHAT_STYLE = path.resolve(WEBUI, '..', 'qqgm-chat-style');
+const PRIVATE = path.resolve(WEBUI, '..', 'qqgm-private');
 const requireMain = createRequire(path.join(MAIN, 'package.json'));
 const PORT = Number(process.argv[2]) || 7311;
 const TOKEN = 'preview';
@@ -47,6 +49,15 @@ junction(MAIN, path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qq-grou
 copyDir(path.join(MEMORY, 'lib'), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-memory', 'lib'));
 fs.copyFileSync(path.join(MEMORY, 'index.js'), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-memory', 'index.js'));
 fs.copyFileSync(path.join(MEMORY, 'package.json'), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-memory', 'package.json'));
+
+for (const [source, name] of [[CHAT_STYLE, 'qqgm-chat-style'], [PRIVATE, 'qqgm-private']]) {
+  if (!fs.existsSync(path.join(source, 'index.js'))) continue;
+  const target = path.join(temp, 'node_modules', '@nestim', `koishi-plugin-${name}`);
+  fs.mkdirSync(target, { recursive: true });
+  if (fs.existsSync(path.join(source, 'lib'))) copyDir(path.join(source, 'lib'), path.join(target, 'lib'));
+  fs.copyFileSync(path.join(source, 'index.js'), path.join(target, 'index.js'));
+  fs.copyFileSync(path.join(source, 'package.json'), path.join(target, 'package.json'));
+}
 junction(path.join(MAIN, 'node_modules', 'koishi'), path.join(temp, 'node_modules', 'koishi'));
 junction(path.join(MAIN, 'node_modules', '.pnpm', 'js-yaml@4.3.2', 'node_modules', 'js-yaml'), path.join(temp, 'node_modules', 'js-yaml'));
 
@@ -57,6 +68,16 @@ fs.writeFileSync(path.join(temp, 'koishi.yml'), [
   '    memoryBackend: sqlite',
   '    memoryDbFile: data/qqgm-memory.sqlite',
   '    aiContextWindow: 30',
+  '    groupRules:',
+  "      - guildId: '1103369527'",
+  '        enableAiReply: true',
+  '        bannedWords:',
+  '          - 领红包',
+  '        whitelistKeywords:',
+  '          - 宣传部',
+  '          - 招新',
+  '        strongKeywords:',
+  '          - 有没有美女',
   "  '@nestim/qqgm-memory:mem1':",
   '    enabled: true',
   '    dbFile: data/qqgm-memory.sqlite',
@@ -69,9 +90,26 @@ fs.writeFileSync(path.join(temp, 'koishi.yml'), [
   '    memeRoot: data/memes',
   '    minIntervalSeconds: 15',
   "  '@nestim/qqgm-chat-style:style1':",
-  '    style: northern-netizen-chat',
-  '    maxChars: 120',
+  '    primaryStyle: northern-netizen-chat',
+  '    extraStyles:',
+  '      - style: naruto-mobile-chat',
+  '        probability: 0.3',
+  '        enabled: true',
+  '    bannedPatterns:',
+  '      - 作为一个AI',
+  '      - 你细品',
+  '    replacements:',
+  '      - from: "……"',
+  '        to: "..."',
+  '    glossary:',
+  '      - term: ml',
+  '        meaning: 二游语境指 master love（角色只爱玩家），不是 machine learning',
   "  '@nestim/qqgm-private:private1':",
+  '    enabled: true',
+  '    allowedUsers:',
+  "      - '692400912'",
+  '    blockedUsers: []',
+  '    systemPrompt: 你是私聊里的朋友，说话自然。',
   '    minIntervalSeconds: 2',
   '    maxContext: 20',
   "  '@nestim/qqgm-webui:web1':",
