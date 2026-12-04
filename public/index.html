@@ -101,7 +101,7 @@
               <div class="progress"><i style="width:81%"></i></div>
             </article>
             <article class="metric">
-              <div class="metric-top"><span>E2E 延迟</span><em class="trend">P50 3.0s</em></div>
+              <div class="metric-top"><span>处理 E2E</span><em class="trend">P50 3.0s</em></div>
               <div class="metric-value">9.9<small>s</small></div>
               <div class="metric-foot">P95 / P99 · 10 条回复样本</div>
               <div class="spark"><svg viewBox="0 0 120 28"><path d="M2 22 14 8 26 19 38 6 50 16 62 11 74 20 86 9 98 19 110 7 118 12"/></svg></div>
@@ -269,7 +269,7 @@
 
         <section class="page" id="page-monitor">
           <div class="page-head">
-            <div><h1>监控</h1><p>总失败率与分群失败率；延迟按回复消息拆阶段</p></div>
+            <div><h1>监控</h1><p>总失败率与分群失败率；延迟按回复消息拆阶段（处理 E2E，不含拟人延迟）</p></div>
             <div class="head-actions"><select class="select" id="monitorRange"><option value="1">今日</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="90">最近 90 天</option></select><button class="btn ghost" id="monitorExport7">导出 7 天</button><button class="btn ghost" id="monitorExport30">导出 30 天</button></div>
           </div>
           <div class="metrics three">
@@ -288,7 +288,7 @@
             <article class="card">
               <div class="card-head"><div><h2>延迟分位</h2><p>P50 / P95 / P99</p></div></div>
               <div class="p95-grid" id="monitorLatency">
-                <div><span>E2E</span><b>—</b><small>收到→发出</small></div>
+                <div><span>处理 E2E</span><b>—</b><small>收到→发出（不含拟人延迟）</small></div>
                 <div><span>模型</span><b>—</b><small>API 调用</small></div>
                 <div><span>渲染</span><b>—</b><small>过滤/表情</small></div>
                 <div><span>发送</span><b>—</b><small>OneBot</small></div>
