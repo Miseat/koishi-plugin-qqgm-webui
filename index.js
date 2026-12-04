@@ -9,13 +9,14 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { Schema } = require('koishi');
-const { pluginList, monitor, monitorTrend, monitorExport, memory } = require('./lib/data');
+const { pluginList, monitor, monitorTrend, monitorExport, memory, database } = require('./lib/data');
 const { readMemoryConfig, writeMemoryConfig } = require('./lib/config');
 const { scan: scanMemoryMd } = require('./lib/memory-md');
 const { groups: mainGroups, readMainConfig, writeMainValues } = require('./lib/main-schema');
 const { readPluginConfig, writePluginConfig } = require('./lib/plugin-config');
 const { botStatus } = require('./lib/bot');
 const { createLogBuffer } = require('./lib/logbuf');
+const { createRegistry, publicPage } = require('./lib/sdk');
 const run = promisify(execFile);
 
 const PKG = require('./package.json');
@@ -152,6 +153,12 @@ function apply(ctx, config) {
     return;
   }
 
+  // 插件页面注册表：附属插件用 ctx.root.get('qqgmWebui') 自注册，WebUI 不认识具体插件。
+  const registry = createRegistry();
+  try {
+    if (ctx.root && typeof ctx.root.set === 'function') ctx.root.set('qqgmWebui', registry);
+  } catch { /* 非 Koishi 环境（测试）忽略 */ }
+
   // 进程内日志：reggol 的全局 target，卸载时必须摘掉，避免热重载重复收集。
   const logBuffer = createLogBuffer({ max: Number(config.logLines) || 2000 });
   if (typeof ctx.on === 'function') {
@@ -199,6 +206,8 @@ function apply(ctx, config) {
       return;
     }
     koa.type = TYPES[path.extname(full)] || 'application/octet-stream';
+    // 静态页面改动频繁，避免浏览器用旧缓存（曾导致新按钮看不到）。
+    koa.set('Cache-Control', 'no-store');
     koa.body = fs.createReadStream(full);
   };
 
@@ -245,6 +254,83 @@ function apply(ctx, config) {
   });
 
   ctx.server.get(`${route}/api/plugins`, (koa) => json(koa, pluginList(ctx)));
+
+  // ---------------------------------------------------------------- 插件自注册页面（SDK v1）
+
+  const pageParams = (koa) => {
+    const params = { ...(koa.query || {}) };
+    delete params.token;
+    delete params.id;
+    return params;
+  };
+
+  const sendDownload = (koa, file) => {
+    const filename = String(file.filename || 'download.txt').replace(/[\r\n"]/g, '_');
+    const ascii = filename.replace(/[^\x20-\x7e]/g, '_');
+    koa.set('Content-Type', file.mime || 'text/plain; charset=utf-8');
+    koa.set(
+      'Content-Disposition',
+      `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+    );
+    koa.body = file.content == null ? '' : file.content;
+  };
+
+  ctx.server.get(`${route}/api/pages`, (koa) => json(koa, {
+    version: registry.version,
+    pages: registry.getPages().map(publicPage),
+  }));
+
+  ctx.server.get(`${route}/api/page`, async (koa) => {
+    if (!guard(koa)) return;
+    const page = registry.getPage(koa.query.id);
+    if (!page) {
+      koa.status = 404;
+      koa.body = { ok: false, error: '页面不存在或对应插件未启用' };
+      return;
+    }
+    try {
+      const data = await page.load(pageParams(koa));
+      json(koa, { ok: true, page: publicPage(page), data: data || {} });
+    } catch (error) {
+      koa.status = 500;
+      koa.body = { ok: false, error: String(error && error.message || error) };
+    }
+  });
+
+  ctx.server.post(`${route}/api/page/action`, async (koa) => {
+    if (!guard(koa)) return;
+    const length = Number(koa.request?.headers?.['content-length'] || 0);
+    if (length > 5 * 1024 * 1024) {
+      koa.status = 413;
+      koa.body = { ok: false, error: '请求体超过 5MB' };
+      return;
+    }
+    const body = await readBody(koa);
+    const page = registry.getPage(body.id);
+    if (!page) {
+      koa.status = 404;
+      koa.body = { ok: false, error: '页面不存在或对应插件未启用' };
+      return;
+    }
+    const action = String(body.action || '');
+    const handler = page.api && page.api[action];
+    if (typeof handler !== 'function') {
+      koa.status = 400;
+      koa.body = { ok: false, error: `页面 ${page.id} 没有动作 ${action || '(空)'}` };
+      return;
+    }
+    try {
+      const result = await handler(body.input || {}, { params: body.params || {} });
+      if (result && result.download) {
+        sendDownload(koa, result.download);
+        return;
+      }
+      json(koa, { ok: true, ...(result && typeof result === 'object' ? result : {}) });
+    } catch (error) {
+      koa.status = 500;
+      koa.body = { ok: false, error: String(error && error.message || error) };
+    }
+  });
 
   ctx.server.get(`${route}/api/monitor/trend`, (koa) => json(
     koa,
@@ -422,7 +508,17 @@ function apply(ctx, config) {
       query: koa.query.q || '',
       category: koa.query.category || '',
       page: koa.query.page || 1,
-      pageSize: koa.query.pageSize || koa.query.limit || 20,
+      pageSize: koa.query.pageSize || koa.query.limit || 10,
+    }));
+  });
+
+  ctx.server.get(`${route}/api/database`, (koa) => {
+    json(koa, database(ctx, {
+      kind: koa.query.kind || 'blacklist',
+      scope: koa.query.scope || '',
+      query: koa.query.q || '',
+      page: koa.query.page || 1,
+      pageSize: koa.query.pageSize || 10,
     }));
   });
 
@@ -451,30 +547,36 @@ function apply(ctx, config) {
     const body = await readBody(koa);
     const cfg = readMemoryConfig(ctx);
     const dbFile = String(body.dbFile || cfg.dbFile || 'data/qqgm-memory.sqlite');
-    const abs = path.resolve(ctx.baseDir || process.cwd(), dbFile);
-    let Store;
+    let db = null;
     try {
-      Store = require('@nestim/koishi-plugin-qqgm-memory/lib/store').SqliteMemoryStore;
-    } catch {
-      koa.status = 501;
-      koa.body = { ok: false, error: '请先安装 qqgm-memory' };
-      return;
+      db = ctx.root && typeof ctx.root.get === 'function' ? ctx.root.get('qqgmDb') : null;
+    } catch { db = null; }
+    let owned = false;
+    if (!db || !db.memory) {
+      try {
+        const { QqgmDatabase } = require('@nestim/koishi-plugin-qqgm-sqlite/lib/db');
+        db = new QqgmDatabase(ctx.baseDir || process.cwd(), { dbFile });
+        owned = true;
+      } catch {
+        koa.status = 501;
+        koa.body = { ok: false, error: '请先安装并启用 qqgm-sqlite' };
+        return;
+      }
     }
     const md = scanMemoryMd(ctx.baseDir || process.cwd());
     if (!md.entries.length) {
+      if (owned) db.close();
       koa.status = 400;
       koa.body = { ok: false, error: '没有找到 Memory_*.md' };
       return;
     }
-    let store;
     try {
-      store = new Store(abs);
       for (const file of md.files) {
         const content = fs.readFileSync(path.join(ctx.baseDir || process.cwd(), file.file), 'utf8');
-        store.replaceFromMarkdown({ kind: file.kind, id: file.id }, content);
+        db.memory.replaceFromMarkdown({ kind: file.kind, id: file.id }, content);
       }
-      const stats = store.stats();
-      store.close();
+      const stats = db.memory.stats();
+      if (owned) db.close();
       let configResult = null;
       if (body.switchBackend !== false) {
         configResult = writeMemoryConfig(ctx, { backend: 'sqlite', dbFile });
@@ -489,7 +591,7 @@ function apply(ctx, config) {
         restartRequired: !!configResult,
       });
     } catch (error) {
-      try { if (store) store.close(); } catch { /* ignore */ }
+      try { if (owned) db.close(); } catch { /* ignore */ }
       koa.status = 500;
       koa.body = { ok: false, error: String(error && error.message || error) };
     }

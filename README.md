@@ -1,6 +1,22 @@
-# qqgm-webui（0.3.4）
+# qqgm-webui（1.0.0）
 
-QQGM 附属插件的图形化管理台。
+> **这是主插件 [`@nestim/koishi-plugin-qq-group-manager`](https://github.com/Miseat/koishi-plugin-qq-group-manager) 的附属插件，不是独立 Bot。**
+> 主插件负责群管、AI 回复与扩展点；本插件只提供图形化管理台，需要先安装并启用主插件。
+
+QQGM 附属插件的图形化管理台：看 Bot 状态、装/配插件、看监控与记忆、改主插件配置、读日志。
+从 1.0.0 起，附属插件通过稳定契约自注册页面，新增或修改插件不再需要改 WebUI。
+
+## 相关插件
+
+| 插件 | 作用 |
+| --- | --- |
+| [`@nestim/koishi-plugin-qq-group-manager`](https://github.com/Miseat/koishi-plugin-qq-group-manager) | **主插件**：群管、消息管控、记忆、AI 回复、识图、定时提醒 |
+| **[`@nestim/koishi-plugin-qqgm-webui`](https://github.com/Miseat/koishi-plugin-qqgm-webui)** | **本插件**：图形化管理台 |
+| [`@nestim/koishi-plugin-qqgm-sqlite`](https://github.com/Miseat/koishi-plugin-qqgm-sqlite) | 统一数据库：记忆 / 黑名单 / 违禁词 |
+| [`@nestim/koishi-plugin-qqgm-monitor`](https://github.com/Miseat/koishi-plugin-qqgm-monitor) | 监控与计费：Token、成本、延迟、失败率、余额 |
+| [`@nestim/koishi-plugin-qqgm-chat-style`](https://github.com/Miseat/koishi-plugin-qqgm-chat-style) | 聊天风格：主风格 + 概率追加风格 |
+| [`@nestim/koishi-plugin-qqgm-meme`](https://github.com/Miseat/koishi-plugin-qqgm-meme) | 表情包：按情绪标签抽图补发 |
+| [`@nestim/koishi-plugin-qqgm-private`](https://github.com/Miseat/koishi-plugin-qqgm-private) | 私聊：AI 自动回复 + 定时主动私发 |
 
 - 首页、插件、监控、记忆页接**真实 API**（监控 SQLite、记忆 SQLite、插件扫描、`ctx.bots`）；
 - 主插件配置、附属插件配置、访问令牌都直接读写 `koishi.yml`（写前备份）；
@@ -19,6 +35,36 @@ QQGM 附属插件的图形化管理台。
 - 通过主插件 1.5+ 的 `qqgmSdk` 拿事件、存储、配置，不碰主插件内部；
 - 后续新插件通过 manifest 自动出现在侧栏，不用改 WebUI 代码。
 
+## 插件页面 SDK（v1）
+
+附属插件不需要写前端，也不用改 WebUI。插件在 `package.json` 里自报名称/图标：
+
+```json
+"koishi": {
+  "webui": { "title": "数据库", "icon": "database", "order": 50 }
+}
+```
+
+需要自定义数据页时，通过 `ctx.root.get('qqgmWebui')` 注册（WebUI 未安装时返回空，插件可静默跳过）：
+
+```js
+const ui = ctx.root.get('qqgmWebui');
+ui?.registerPage({
+  id: 'database',
+  plugin: '@nestim/koishi-plugin-qqgm-sqlite',
+  title: '数据库',
+  filters: [{ key: 'kind', label: '类型', type: 'select', source: 'kinds' }],
+  stats: [{ key: 'total', label: '总数', format: 'number' }],
+  table: { columns: [{ key: 'text', label: '内容' }, { key: 'at', label: '时间', format: 'time' }] },
+  actions: [{ id: 'export', label: '导出', type: 'download' }],
+  load: async (params) => ({ stats, rows, total, page, pages, facets }),
+  api: { export: async () => ({ download: { filename: 'export.csv', content: '...' } }) },
+});
+```
+
+WebUI 负责导航、鉴权、筛选、分页、表格和下载；插件只提供描述与取数。
+
+
 ## 页面结构
 
 | 页面 | 内容 |
@@ -26,12 +72,12 @@ QQGM 附属插件的图形化管理台。
 | 总览 | 装了监控：调用/成功率/E2E/余额；没装：欢迎页 + 安装引导 |
 | 插件 | 自动识别已安装附属插件；版本/状态/入口 |
 | 监控 | 总失败率、分群失败率、延迟分位、调用明细 |
-| 记忆库 | 默认 MD；安装 `qqgm-memory` 后可切 SQLite；搜索/编辑 |
+| 记忆库 | 主插件 `databaseBackend=qqgm-sqlite` 时读统一库；否则 MD/SQLite；搜索/编辑 |
 | 群管 | 主插件：命令前缀、权限、入群欢迎、默认动作 |
 | AI 回复 | 主插件：触发模式、阈值/概率、上下文、模型与人设 |
 | 自动管控 | 主插件：复读/广告/刷屏、入群审核 |
 | 违禁词 | 主插件：词库、匹配方式、命中动作 |
-| 附属配置 | 所有附属插件（含未安装），未安装给一键安装 + GitHub/npm |
+| 附属插件 | 左侧只列已安装插件；点进去自动按 Schema 渲染配置；未安装不显示 |
 | 日志 | INFO/WARN/ERROR 过滤；事件 + 文件日志 |
 
 ## 首页两种状态
@@ -78,10 +124,11 @@ QQGM 附属插件的图形化管理台。
 
 ## 记忆库
 
-- 主插件 `memoryBackend` 默认 `md`；切到 `sqlite` 后由 `qqgm-memory` 接管同一个数据库文件；
+- 主插件 `databaseBackend=builtin` 时按 `memoryBackend` 使用 MD / SQLite；
+- `databaseBackend=qqgm-sqlite` 时由 `qqgm-sqlite` 接管记忆、黑名单、词库，WebUI 直接读统一库；
 - WebUI 记忆页可筛选范围/分类、搜索、查看详情；
 - 迁移 MD → SQLite 只导入不切换，切换前备份 `koishi.yml`；
-- 「附属配置 → qqgm-memory」里可以直接改主插件后端（下拉），并实时显示当前后端、SQLite 条数、MD 条数。
+- 在「插件 → qqgm-sqlite」配置页改数据库设置，记忆页顶部会显示当前后端。
 
 ## 日志
 
@@ -111,7 +158,7 @@ QQGM 附属插件的图形化管理台。
 npm test
 ```
 
-测试会从相邻目录加载主插件与 `qqgm-memory`；不在同一工作区时请先把这两个仓库 clone 到同级目录。
+测试会从相邻目录加载主插件与 `qqgm-sqlite`；不在同一工作区时请先把这两个仓库 clone 到同级目录。
 
 `test/webui.test.mjs` 会拉起一个最小 HTTP 适配器，真实加载 `index.js` 的路由，覆盖：
 

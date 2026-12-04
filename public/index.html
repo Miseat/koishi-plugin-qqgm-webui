@@ -36,15 +36,12 @@
           <span>记忆库</span>
           <span class="nav-badge">128</span>
         </button>
-        <div class="nav-section">主插件</div>
         <button class="nav-sub nav-sub-icon" data-page="main-schema">
           <svg viewBox="0 0 24 24"><path d="M12 15.5A3.5 3.5 0 1 0 12 8.5a3.5 3.5 0 0 0 0 7Zm8-3.5c0-.6-.06-1.16-.18-1.7l2.02-1.58-2-3.46-2.38.96a8.2 8.2 0 0 0-2.94-1.7L14.2 2h-4.4l-.32 2.52a8.2 8.2 0 0 0-2.94 1.7L4.16 5.26l-2 3.46 2.02 1.58A8.6 8.6 0 0 0 4 12c0 .6.06 1.16.18 1.7l-2.02 1.58 2 3.46 2.38-.96a8.2 8.2 0 0 0 2.94 1.7L9.8 22h4.4l.32-2.52a8.2 8.2 0 0 0 2.94-1.7l2.38.96 2-3.46-2.02-1.58c.12-.54.18-1.1.18-1.7Z"/></svg>
           <span>主插件配置</span>
         </button>
-        <button class="nav-item" data-page="config">
-          <svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg>
-          <span>附属配置</span>
-        </button>
+        <div id="pluginNav"></div>
+        <div id="dynamicNav"></div>
         <button class="nav-item" data-page="logs">
           <svg viewBox="0 0 24 24"><path d="M5 4h14v16H5V4Zm3 4 3 4-3 4m5 0h4"/></svg>
           <span>日志</span>
@@ -110,10 +107,10 @@
               <div class="spark"><svg viewBox="0 0 120 28"><path d="M2 22 14 8 26 19 38 6 50 16 62 11 74 20 86 9 98 19 110 7 118 12"/></svg></div>
             </article>
             <article class="metric">
-              <div class="metric-top"><span>DeepSeek 余额</span><em class="trend">自动识别</em></div>
-              <div class="metric-value">¥15.66</div>
-              <div class="metric-foot">今日账户消耗约 ¥0.20</div>
-              <div class="progress blue"><i style="width:38%"></i></div>
+              <div class="metric-top"><span>今日消耗</span><em class="trend" id="overviewCostHint">按 token</em></div>
+              <div class="metric-value" id="overviewCost">—</div>
+              <div class="metric-foot" id="overviewCostFoot">—</div>
+              <div class="progress blue"><i id="overviewCostBar" style="width:0%"></i></div>
             </article>
           </div>
 
@@ -238,31 +235,31 @@
               <div class="plugin-card-top"><span class="plugin-ico blue big">M</span><div><h3>qqgm-monitor</h3><p>@nestim/koishi-plugin-qqgm-monitor</p></div><span class="status ok">运行中</span></div>
               <div class="plugin-meta"><span>v1.0.4</span><span>6 个事件</span><span>SQLite</span></div>
               <p class="plugin-desc">Token/成本、P50/P95/P99、失败率、单消息 span。</p>
-              <div class="plugin-actions"><button class="btn small" data-nav="monitor">看数据</button><button class="btn small ghost" data-nav="config">配置</button></div>
+              <div class="plugin-actions"><button class="btn small" data-nav="monitor">看数据</button><button class="btn small ghost" data-config-open="@nestim/koishi-plugin-qqgm-monitor">配置</button></div>
             </article>
             <article class="plugin-card">
               <div class="plugin-card-top"><span class="plugin-ico green big">E</span><div><h3>qqgm-meme</h3><p>@nestim/koishi-plugin-qqgm-meme</p></div><span class="status ok">运行中</span></div>
               <div class="plugin-meta"><span>v1.1.1</span><span>274 张</span><span>hybrid</span></div>
               <p class="plugin-desc">编号目录 + 2 标签 + gist；候选/描述/复合三种模式。</p>
-              <div class="plugin-actions"><button class="btn small" data-toast="表情库管理（原型）">图库</button><button class="btn small ghost" data-nav="config">配置</button></div>
+              <div class="plugin-actions"><button class="btn small" data-toast="表情库管理（原型）">图库</button><button class="btn small ghost" data-config-open="@nestim/koishi-plugin-qqgm-meme">配置</button></div>
             </article>
             <article class="plugin-card">
               <div class="plugin-card-top"><span class="plugin-ico orange big">S</span><div><h3>qqgm-chat-style</h3><p>@nestim/koishi-plugin-qqgm-chat-style</p></div><span class="status ok">运行中</span></div>
               <div class="plugin-meta"><span>v1.1.1</span><span>2 个风格</span><span>1 个分群</span></div>
               <p class="plugin-desc">主风格 + 概率追加风格；按群覆盖。</p>
-              <div class="plugin-actions"><button class="btn small" data-toast="风格编辑（原型）">风格</button><button class="btn small ghost" data-nav="config">配置</button></div>
+              <div class="plugin-actions"><button class="btn small" data-toast="风格编辑（原型）">风格</button><button class="btn small ghost" data-config-open="@nestim/koishi-plugin-qqgm-chat-style">配置</button></div>
             </article>
             <article class="plugin-card">
               <div class="plugin-card-top"><span class="plugin-ico purple big">P</span><div><h3>qqgm-private</h3><p>@nestim/koishi-plugin-qqgm-private</p></div><span class="status ok">运行中</span></div>
               <div class="plugin-meta"><span>v1.0.3</span><span>间隔 2s</span><span>主动关</span></div>
               <p class="plugin-desc">私聊自动回复 + 定时主动私发，共用主插件模型。</p>
-              <div class="plugin-actions"><button class="btn small" data-toast="私聊会话（原型）">会话</button><button class="btn small ghost" data-nav="config">配置</button></div>
+              <div class="plugin-actions"><button class="btn small" data-toast="私聊会话（原型）">会话</button><button class="btn small ghost" data-config-open="@nestim/koishi-plugin-qqgm-private">配置</button></div>
             </article>
             <article class="plugin-card">
               <div class="plugin-card-top"><span class="plugin-ico slate big">C</span><div><h3>qq-group-manager</h3><p>@nestim/koishi-plugin-qq-group-manager</p></div><span class="status ok">主插件</span></div>
               <div class="plugin-meta"><span>v1.6.0</span><span>hooks v4</span><span>SDK v1</span></div>
               <p class="plugin-desc">群管、AI 回复、记忆、识图、定时提醒。</p>
-              <div class="plugin-actions"><button class="btn small" data-nav="memory">记忆</button><button class="btn small ghost" data-nav="config">配置</button></div>
+              <div class="plugin-actions"><button class="btn small" data-nav="memory">记忆</button><button class="btn small ghost" data-nav="main-schema">配置</button></div>
             </article>
             <article class="plugin-card add">
               <div class="add-inner"><span>+</span><b>安装附属插件</b><p>从 npm 或本地目录，自动识别配置页</p><button class="btn small ghost" data-toast="安装向导（原型）">开始</button></div>
@@ -278,7 +275,7 @@
           <div class="metrics three">
             <article class="metric"><div class="metric-top"><span>调用</span><em class="trend" id="monitorRangeLabel">今日</em></div><div class="metric-value" id="monitorCalls">0</div><div class="metric-foot" id="monitorTokens">Token 0 · 成本未配置</div></article>
             <article class="metric"><div class="metric-top"><span>失败率</span><em class="trend danger" id="monitorFailRate">0%</em></div><div class="metric-value" id="monitorFail">0 <small>次</small></div><div class="metric-foot" id="monitorFailFoot">解析 0 · 超时 0 · 其他 0</div></article>
-            <article class="metric"><div class="metric-top"><span>账户消耗</span><em class="trend">账户</em></div><div class="metric-value" id="monitorCost">—</div><div class="metric-foot" id="monitorBalance">余额未知</div></article>
+            <article class="metric"><div class="metric-top"><span>Token 成本</span><em class="trend">自动计价</em></div><div class="metric-value" id="monitorCost">—</div><div class="metric-foot" id="monitorBalance">Token 0 / 余额未知</div></article>
           </div>
           <div class="grid two">
             <article class="card">
@@ -310,7 +307,7 @@
 
         <section class="page" id="page-memory">
           <div class="page-head">
-            <div><h1>记忆库</h1><p>默认 MD；已安装 qqgm-memory，切换主插件后端后可用 SQLite</p></div>
+            <div><h1>记忆库</h1><p>统一数据库或 MD/SQLite；记忆、黑名单、词库共用 qqgm-sqlite</p></div>
             <div class="head-actions">
               <span class="backend-pill" id="memoryBackendPill">当前：MD</span>
               <button class="btn ghost" id="migrateMemory">迁移 MD → SQLite</button>
@@ -318,46 +315,69 @@
               <button class="btn ghost" id="switchMd">切回 MD</button>
             </div>
           </div>
-          <div class="memory-note" id="memoryBackend">默认使用 MD，兼容现有记忆文件；安装数据库附属插件 <b>qqgm-memory</b> 后可切换 SQLite，迁移前会先备份。</div>
+          <div class="memory-note" id="memoryBackend">默认使用 MD，兼容现有记忆文件；安装 <b>qqgm-sqlite</b> 并启用统一数据库后，记忆、黑名单、词库共用一个 SQLite。</div>
           <div class="memory-layout">
             <aside class="card scope-list" id="memoryScopes">
-              <h3>范围</h3>
-              <button class="scope active"><span>全部</span><b>128</b></button>
+              <h3>群号</h3>
+              <button class="scope active"><span>总计</span><b>128</b></button>
               <button class="scope"><span>群 1103369527</span><b>86</b></button>
               <button class="scope"><span>群 343850842</span><b>24</b></button>
-              <button class="scope"><span>私聊</span><b>18</b></button>
-              <h3 class="mt">分类</h3>
-              <button class="scope"><span>偏好</span><b>42</b></button>
-              <button class="scope"><span>事实</span><b>37</b></button>
-              <button class="scope"><span>梗/黑话</span><b>28</b></button>
-              <button class="scope"><span>其他</span><b>21</b></button>
             </aside>
             <div class="memory-main">
               <div class="card">
-                <div class="memory-toolbar"><label class="search wide"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input id="memorySearch" placeholder="搜索记忆内容、关键词…" /></label><span class="memory-count" id="memoryCount">-</span></div>
+                <div class="memory-filter-bar" id="memoryFilters"><span class="filter-label">筛选记忆：</span><button class="filter-chip active" data-category="">全部 <b>128</b></button></div>
+                <div class="memory-toolbar">
+                  <label class="search wide"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input id="memorySearch" placeholder="搜索记忆内容、关键词…" /></label>
+                  <div class="memory-pager" id="memoryPager"></div>
+                </div>
                 <div class="memory-list" id="memoryList">
                   <article class="memory-item"><div class="memory-head"><span class="tag group">群 1103369527</span><span class="tag soft">偏好</span><time>12-02 18:42</time></div><p>群友偏好短句、直接给结论，不喜欢“首先/其次”这种套话。</p><div class="memory-foot"><code>#语言风格</code><code>#短句</code><span>来源：自动归纳</span><button class="link-btn" data-toast="编辑记忆（原型）">编辑</button></div></article>
                 </div>
-                <div class="memory-pager" id="memoryPager"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" id="page-database">
+          <div class="page-head">
+            <div><h1>数据库</h1><p>只读查询：黑名单 / 违禁词 / 强违禁词 / 白名单；支持按群和关键词筛选</p></div>
+            <div class="head-actions">
+              <span class="backend-pill" id="databasePill">统一数据库</span>
+              <button class="btn ghost" id="databaseConfigBtn">数据库设置</button>
+            </div>
+          </div>
+          <div class="memory-layout">
+            <aside class="card scope-list" id="databaseScopes">
+              <h3>群号</h3>
+              <button class="scope active" data-scope=""><span>总计</span><b>0</b></button>
+            </aside>
+            <div class="memory-main">
+              <div class="card">
+                <div class="memory-filter-bar" id="databaseKinds"><span class="filter-label">筛选类型：</span></div>
+                <div class="memory-toolbar">
+                  <label class="search wide"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input id="databaseSearch" placeholder="搜索 QQ、昵称、关键词…" /></label>
+                  <div class="memory-pager" id="databasePager"></div>
+                </div>
+                <div class="memory-list" id="databaseList"><div class="memory-empty">读取中…</div></div>
               </div>
             </div>
           </div>
         </section>
 
         <section class="page" id="page-main-schema">
-          <div class="page-head"><div><h1>主插件配置</h1><p>按主插件 Schema 分组，左侧选组、右侧配置；和附属配置同一套布局</p></div><button class="btn primary" id="saveMainSchemaGroup">保存本组</button></div>
+          <div class="page-head"><div><h1>主插件配置</h1><p>按主插件 Schema 分组，左侧选组、右侧配置</p></div><button class="btn primary" id="saveMainSchemaGroup">保存本组</button></div>
           <div class="config-layout">
             <aside class="card config-nav" id="mainSchemaNav"><div class="schema-loading">读取 Schema…</div></aside>
             <div class="card config-form" id="mainSchemaForm"><div class="schema-loading">读取配置…</div></div>
           </div>
         </section>
 
-        <section class="page" id="page-config">
-          <div class="page-head"><div><h1>附属配置</h1><p>自动读取插件 Schema 与 koishi.yml；每个字段都有说明，保存前备份</p></div></div>
-          <div class="config-layout">
-            <aside class="card config-nav" id="pluginConfigNav"><div class="schema-loading">读取插件…</div></aside>
-            <div class="card config-form" id="pluginConfigForm"><div class="schema-loading">选择一个插件</div></div>
+        <section class="page" id="page-plugin-config">
+          <div class="page-head">
+            <div><h1 id="pluginConfigTitle">插件配置</h1><p id="pluginConfigDesc">自动读取插件 Schema 与 koishi.yml；每个字段都有说明，保存前备份</p></div>
+            <div class="head-actions"><button class="btn ghost" id="pluginConfigBack" hidden>← 返回数据库</button></div>
           </div>
+          <div class="card config-form" id="pluginConfigForm"><div class="schema-loading">选择一个插件</div></div>
         </section>
 
         <section class="page" id="page-logs">
