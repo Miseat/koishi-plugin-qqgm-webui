@@ -1,5 +1,26 @@
 # 更新日志
 
+## 1.0.0
+
+首个正式版。WebUI 从「每加一个插件就改一次前端」转为稳定的插件页面契约。
+
+- 页面注册表 SDK v1：附属插件通过 `ctx.root.get('qqgmWebui')` 注册筛选器、统计卡、表格、动作与取数函数；
+- 新增通用接口 `/api/pages`、`/api/page`、`/api/page/action`，统一鉴权、分页、下载与上传；
+- 前端新增动态导航与通用渲染器，插件页面零前端代码；
+- 插件清单改为读取 `package.json` 的 `koishi.webui` 清单，删除硬编码列表，只显示已安装插件；
+- 保留原有配置读写、主插件配置、记忆库、监控、日志、插件安装与导入导出能力。
+
+## 0.4.0
+
+### WebUI SDK：插件自注册页面
+
+- 新增 `lib/sdk.js`（契约 v1）：附属插件通过 `ctx.root.get('qqgmWebui')` 注册页面；
+- 页面声明包含筛选器、统计卡、表格列、分页、动作（下载/上传/普通按钮）与取数函数；
+- 新增通用接口 `/api/pages`、`/api/page`、`/api/page/action`，统一走 WebUI 鉴权；
+- 前端新增动态导航与通用渲染器，插件改页面只需改自己的声明，WebUI 不用动；
+- 插件清单改为读取 `package.json` 的 `koishi.webui` 清单，删除 `KNOWN` 硬编码，只显示已安装插件；
+- 修复「迁移 MD → SQLite」仍引用已删除的 `qqgm-memory` 的问题，改为使用 `qqgmDb` / `qqgm-sqlite`。
+
 ## 0.3.4
 
 ### chat-style 1.2.0 配置迁移

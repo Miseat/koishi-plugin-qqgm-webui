@@ -3,8 +3,8 @@ const titles = {
   plugins: '插件',
   monitor: '监控',
   memory: '记忆库',
+  database: '数据库',
   'main-schema': '主插件配置',
-  config: '附属配置',
   logs: '日志',
 };
 
@@ -71,6 +71,10 @@ window.addEventListener('keydown', (event) => {
 });
 
 function go(page) {
+  if (typeof page === 'string' && page.startsWith('dyn:')) {
+    openDynamicPage(page.slice(4));
+    return;
+  }
   if (!titles[page]) return;
   const monitorNav = $('.nav-item[data-page="monitor"]');
   if (page === 'monitor' && monitorNav && monitorNav.classList.contains('disabled')) {
@@ -91,8 +95,8 @@ function go(page) {
     loadLogs(true);
   }
   if (page === 'memory') initMemoryData();
+  if (page === 'database') initDatabaseData();
   if (page === 'monitor') initMonitor();
-  if (page === 'config') initPluginConfig();
   if (page === 'main-schema' && mainSchema) openMainGroup(activeMainGroup || 0);
 }
 
@@ -272,7 +276,20 @@ async function initOverview() {
     if (cards[2] && data.monitor.latency?.e2e?.p95 != null) {
       cards[2].innerHTML = `${(data.monitor.latency.e2e.p95 / 1000).toFixed(1)}<small>s</small>`;
     }
-    if (cards[3] && data.monitor.balance) cards[3].textContent = `¥${Number(data.monitor.balance.total || 0).toFixed(2)}`;
+    const cost = Number(calls.cost) || 0;
+    const promptTokens = Number(calls.prompt) || 0;
+    const completionTokens = Number(calls.completion) || 0;
+    if (cards[3]) cards[3].textContent = cost > 0 ? `¥${cost.toFixed(2)}` : '—';
+    const hint = $('#overviewCostHint');
+    if (hint) hint.textContent = cost > 0 ? '按 token' : '待计价';
+    const costFoot = $('#overviewCostFoot');
+    if (costFoot) {
+      const tokenText = `入 ${(promptTokens / 1000).toFixed(1)}k / 出 ${(completionTokens / 1000).toFixed(1)}k`;
+      const balanceText = data.monitor.balance
+        ? ` · 余额 ¥${Number(data.monitor.balance.total || 0).toFixed(2)}`
+        : '';
+      costFoot.textContent = `${tokenText} · ${cost > 0 ? '按单价估算' : '成本未配置'}${balanceText}`;
+    }
     const foots = $$('#overview-monitor .metric-foot');
     if (foots[0]) foots[0].textContent = `成功 ${calls.ok || 0} · 失败 ${calls.fail || 0}`;
     if (foots[1] && calls.calls) {
@@ -391,9 +408,13 @@ function renderMonitor(data, days) {
   if (costEl) costEl.textContent = calls.cost ? `¥${Number(calls.cost).toFixed(2)}` : '—';
   const balanceEl = $('#monitorBalance');
   if (balanceEl) {
-    balanceEl.textContent = data.balance
+    const promptTokens = Number(calls.prompt) || 0;
+    const completionTokens = Number(calls.completion) || 0;
+    const tokenText = `入 ${(promptTokens / 1000).toFixed(1)}k / 出 ${(completionTokens / 1000).toFixed(1)}k`;
+    const balanceText = data.balance
       ? `余额 ${data.balance.currency === 'CNY' || !data.balance.currency ? '¥' : ''}${Number(data.balance.total || 0).toFixed(2)}`
-      : '余额未知';
+      : '余额未识别';
+    balanceEl.textContent = `${tokenText} · ${balanceText}`;
   }
 
   const groups = data.groups || [];
@@ -482,14 +503,19 @@ $('#monitorExport30')?.addEventListener('click', () => {
 
 let memoryItems = [];
 let memoryState = null;
-const memoryQuery = { scope: '', category: '', q: '', page: 1, pageSize: 20 };
+const memoryQuery = { scope: '', category: '', q: '', page: 1, pageSize: 10 };
 
 function renderMemoryList(items) {
   memoryItems = items || [];
   const list = $('#memoryList');
   if (!list) return;
   if (!memoryItems.length) {
-    list.innerHTML = '<div class="memory-empty"><b>没有匹配的记忆</b><p>换个范围/分类，或调整搜索关键词。</p></div>';
+    const filtered = memoryQuery.scope || memoryQuery.category;
+    const title = memoryQuery.q ? '无搜索结果' : (filtered ? '无' : '没有记忆');
+    const desc = memoryQuery.q
+      ? '换个关键词试试。'
+      : (filtered ? '当前范围下没有这个分类的记忆。' : '这个范围还没有记忆。');
+    list.innerHTML = `<div class="memory-empty"><b>${title}</b><p>${desc}</p></div>`;
     return;
   }
   list.innerHTML = memoryItems.map((item, index) => `
@@ -509,66 +535,81 @@ function renderMemoryPager(data) {
   if (!pager) return;
   const pages = Number(data.pages) || 1;
   const page = Number(data.page) || 1;
-  const size = Number(data.pageSize) || 20;
-  pager.innerHTML = `<div class="pager-info">筛选出 <b>${data.matched || 0}</b> 条 · 第 <b>${page}</b> / ${pages} 页</div>
+  const size = Number(data.pageSize) || 10;
+  pager.innerHTML = `<div class="pager-info">共 <b>${data.matched || 0}</b> 条 · <b>${page}</b> / ${pages} 页</div>
     <div class="pager-actions">
       <select class="select tiny" id="memoryPageSize">${[10, 20, 50, 100].map((n) => `<option value="${n}" ${n === size ? 'selected' : ''}>${n} 条/页</option>`).join('')}</select>
       <button class="btn ghost small" data-memory-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>上一页</button>
       <button class="btn ghost small" data-memory-page="${page + 1}" ${page >= pages ? 'disabled' : ''}>下一页</button>
     </div>`;
-  const count = $('#memoryCount');
-  if (count) count.textContent = `共 ${data.matched || 0} 条`;
 }
 
 function renderMemorySidebar(data) {
   const scopes = $('#memoryScopes');
   if (!scopes) return;
-  const activeScope = memoryQuery.scope;
-  const activeCategory = memoryQuery.category;
-  const buttons = [`<h3>范围</h3><button class="scope ${!activeScope && !activeCategory ? 'active' : ''}" data-scope="" data-category=""><span>全部</span><b>${data.total || 0}</b></button>`];
-  for (const item of data.scopes || []) {
+  const activeScope = memoryQuery.scope === 'global' ? 'global:' : memoryQuery.scope;
+  const globalItem = (data.scopes || []).find((item) => item.scope_kind === 'global');
+  const groups = (data.scopes || []).filter((item) => item.scope_kind !== 'global');
+  const buttons = [
+    `<div class="scope-global-box" title="旧版 Memory.md 迁移的未归属记忆；主插件当前不会自动读取"><button class="scope ${activeScope === 'global:' ? 'active' : ''} ${globalItem && globalItem.n ? '' : 'zero'}" data-scope="global:"><span>全局记忆</span><b>${globalItem ? globalItem.n : 0}</b></button></div>`,
+    `<h3>群号</h3><button class="scope ${!activeScope ? 'active' : ''}" data-scope=""><span>总计</span><b>${data.scopePoolTotal || 0}</b></button>`,
+  ];
+  for (const item of groups) {
     const key = `${item.scope_kind}:${item.scope_id || ''}`;
-    const label = item.scope_kind === 'group' ? `群 ${item.scope_id}` : item.scope_kind === 'private' ? `私聊 ${item.scope_id}` : `全局 ${item.scope_id || ''}`;
-    buttons.push(`<button class="scope ${activeScope === key ? 'active' : ''}" data-scope="${key}"><span>${label}</span><b>${item.n}</b></button>`);
-  }
-  buttons.push('<h3 class="mt">分类</h3>');
-  buttons.push(`<button class="scope ${activeCategory === '' ? 'active' : ''}" data-category=""><span>全部分类</span><b>${data.scopeTotal || 0}</b></button>`);
-  for (const item of data.categories || []) {
-    const category = item.category || '未分类';
-    buttons.push(`<button class="scope ${activeCategory === category ? 'active' : ''}" data-category="${escHtml(category)}"><span>${escHtml(category)}</span><b>${item.n}</b></button>`);
+    const label = item.scope_kind === 'group' ? `群 ${item.scope_id}` : `私聊 ${item.scope_id}`;
+    buttons.push(`<button class="scope ${activeScope === key ? 'active' : ''} ${item.n ? '' : 'zero'}" data-scope="${key}"><span>${label}</span><b>${item.n}</b></button>`);
   }
   scopes.innerHTML = buttons.join('');
+}
+
+function renderMemoryFilters(data) {
+  const box = $('#memoryFilters');
+  if (!box) return;
+  const activeCategory = memoryQuery.category;
+  const chips = [`<button class="filter-chip ${!activeCategory ? 'active' : ''}" data-category="">全部 <b>${data.scopeTotal || 0}</b></button>`];
+  for (const item of data.categories || []) {
+    const category = item.category || '未分类';
+    chips.push(`<button class="filter-chip ${activeCategory === category ? 'active' : ''} ${item.n ? '' : 'zero'}" data-category="${escHtml(category)}">${escHtml(category)} <b>${item.n}</b></button>`);
+  }
+  box.innerHTML = `<span class="filter-label">筛选记忆：</span>${chips.join('')}`;
 }
 
 function renderMemoryHeader(data) {
   const badge = $('.nav-badge');
   if (badge) badge.textContent = String(data.total || 0);
+  const unified = data.backend === 'qqgm-sqlite';
   const headP = $('#page-memory .page-head p');
   if (headP) {
-    headP.textContent = data.useSqlite
-      ? `当前 SQLite · ${data.total || 0} 条；切换前备份 koishi.yml`
-      : (data.md?.total
-        ? `当前 MD · 识别到 ${data.md.total} 条旧记忆，可迁移到 SQLite`
-        : '当前 MD · 没有识别到旧记忆文件');
+    headP.textContent = unified
+      ? `当前统一数据库 · ${data.total || 0} 条；记忆/黑名单/词库共用`
+      : (data.useSqlite
+        ? `当前 SQLite · ${data.total || 0} 条；切换前备份 koishi.yml`
+        : (data.md?.total
+          ? `当前 MD · 识别到 ${data.md.total} 条旧记忆，可迁移到 SQLite`
+          : '当前 MD · 没有识别到旧记忆文件'));
   }
   const pill = $('#memoryBackendPill');
   if (pill) {
-    pill.textContent = data.useSqlite ? `当前：SQLite · ${data.total || 0} 条` : `当前：MD · ${data.total || 0} 条`;
+    pill.textContent = unified
+      ? `当前：统一数据库 · ${data.total || 0} 条`
+      : (data.useSqlite ? `当前：SQLite · ${data.total || 0} 条` : `当前：MD · ${data.total || 0} 条`);
     pill.classList.toggle('sqlite', !!data.useSqlite);
   }
   const migrateBtn = $('#migrateMemory');
   const switchSqliteBtn = $('#switchSqlite');
   const switchBtn = $('#switchMd');
-  if (migrateBtn) migrateBtn.hidden = !(data.md?.total > 0);
-  if (switchSqliteBtn) switchSqliteBtn.hidden = !(data.backend === 'md' && (data.sqliteTotal || 0) > 0);
-  if (switchBtn) switchBtn.hidden = data.backend !== 'sqlite';
+  if (migrateBtn) migrateBtn.hidden = unified || !(data.md?.total > 0);
+  if (switchSqliteBtn) switchSqliteBtn.hidden = unified || !(data.backend === 'md' && (data.sqliteTotal || 0) > 0);
+  if (switchBtn) switchBtn.hidden = unified || data.backend !== 'sqlite';
   const note = $('#memoryBackend');
   if (note) {
-    note.innerHTML = data.useSqlite
-      ? '当前使用 SQLite；修改前会备份 <code>koishi.yml</code>，旧 MD 文件保留可回滚。'
-      : (data.md?.total
-        ? `当前使用 MD，识别到 ${data.md.total} 条旧记忆、${data.md.files?.length || 0} 个文件。先点“迁移 MD → SQLite”导入，再点“切换到 SQLite”；迁移不会自动切换。`
-        : '默认使用 MD；没有识别到旧记忆文件。');
+    note.innerHTML = unified
+      ? '当前由 qqgm-sqlite 提供记忆数据；黑名单和词库也已接入。修改前会备份 <code>koishi.yml</code>。'
+      : (data.useSqlite
+        ? '当前使用 SQLite；修改前会备份 <code>koishi.yml</code>，旧 MD 文件保留可回滚。'
+        : (data.md?.total
+          ? `当前使用 MD，识别到 ${data.md.total} 条旧记忆、${data.md.files?.length || 0} 个文件。先点“迁移 MD → SQLite”导入，再点“切换到 SQLite”；迁移不会自动切换。`
+          : '默认使用 MD；没有识别到旧记忆文件。'));
   }
 }
 
@@ -589,6 +630,7 @@ async function loadMemory(resetPage = false) {
     renderMemoryList(memoryItems);
     renderMemoryPager(data);
     renderMemorySidebar(data);
+    renderMemoryFilters(data);
     renderMemoryHeader(data);
   } catch {
     showToast('记忆库读取失败');
@@ -606,10 +648,17 @@ async function initMemoryData() {
 }
 
 $('#memoryScopes')?.addEventListener('click', (event) => {
-  const btn = event.target.closest('.scope');
+  const btn = event.target.closest('[data-scope]');
   if (!btn) return;
-  if (btn.dataset.scope === undefined && btn.dataset.category === undefined) return;
-  filterMemory(btn.dataset.scope || '', btn.dataset.category || '').catch(() => {});
+  // 切群号时保留当前标签，在某个群的记忆库内部继续筛选
+  filterMemory(btn.dataset.scope || '', memoryQuery.category).catch(() => {});
+});
+
+$('#memoryFilters')?.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-category]');
+  if (!btn) return;
+  // 切标签时保留当前群号，不会跳回总计
+  filterMemory(memoryQuery.scope, btn.dataset.category || '').catch(() => {});
 });
 
 $('#memoryPager')?.addEventListener('click', (event) => {
@@ -621,14 +670,14 @@ $('#memoryPager')?.addEventListener('click', (event) => {
 
 $('#memoryPager')?.addEventListener('change', (event) => {
   if (event.target.id !== 'memoryPageSize') return;
-  memoryQuery.pageSize = Number(event.target.value) || 20;
+  memoryQuery.pageSize = Number(event.target.value) || 10;
   loadMemory(true);
 });
 
 function memoryScopeLabel(item) {
   if (item.scope_kind === 'group') return `群 ${item.scope_id}`;
   if (item.scope_kind === 'private') return `私聊 ${item.scope_id}`;
-  return '全局';
+  return '全局记忆';
 }
 
 function openMemoryModal(index) {
@@ -656,6 +705,163 @@ $('#memoryModalClose')?.addEventListener('click', closeMemoryModal);
 $('#memoryModalClose2')?.addEventListener('click', closeMemoryModal);
 $('#memoryModal')?.addEventListener('click', (event) => {
   if (event.target.id === 'memoryModal') closeMemoryModal();
+});
+
+// ---------------------------------------------------------------- 数据库（只读查询）
+
+const DB_KIND_LABELS = { blacklist: '黑名单', banned: '违禁词', strong: '强违禁词', whitelist: '白名单' };
+const databaseQuery = { kind: 'blacklist', scope: '', q: '', page: 1, pageSize: 10 };
+let databaseState = null;
+
+function renderDatabaseScopes(data) {
+  const box = $('#databaseScopes');
+  if (!box) return;
+  const active = databaseQuery.scope;
+  const buttons = [`<h3>群号</h3><button class="scope ${!active ? 'active' : ''}" data-scope=""><span>总计</span><b>${data.total || 0}</b></button>`];
+  if (databaseQuery.kind !== 'blacklist') {
+    buttons.push(`<button class="scope ${active === 'global' ? 'active' : ''} ${data.globalCount ? '' : 'zero'}" data-scope="global"><span>全局</span><b>${data.globalCount || 0}</b></button>`);
+  }
+  for (const group of data.groups || []) {
+    const key = `group:${group.id}`;
+    buttons.push(`<button class="scope ${active === key ? 'active' : ''} ${group.n ? '' : 'zero'}" data-scope="${key}"><span>群 ${group.id}</span><b>${group.n}</b></button>`);
+  }
+  box.innerHTML = buttons.join('');
+}
+
+function renderDatabaseKinds(data) {
+  const box = $('#databaseKinds');
+  if (!box) return;
+  const chips = Object.entries(DB_KIND_LABELS).map(([kind, label]) => {
+    const count = data.kindCounts?.[kind] || 0;
+    return `<button class="filter-chip ${databaseQuery.kind === kind ? 'active' : ''} ${count ? '' : 'zero'}" data-kind="${kind}">${label} <b>${count}</b></button>`;
+  });
+  box.innerHTML = `<span class="filter-label">筛选类型：</span>${chips.join('')}`;
+}
+
+function renderDatabaseList(data) {
+  const list = $('#databaseList');
+  if (!list) return;
+  if (!data.installed) {
+    list.innerHTML = `<div class="memory-empty"><b>未检测到统一数据库</b><p>安装并启用 qqgm-sqlite，并把主插件 databaseBackend 设为 qqgm-sqlite。</p></div>`;
+    return;
+  }
+  if (!data.items?.length) {
+    const title = databaseQuery.q ? '无搜索结果' : '无';
+    const desc = databaseQuery.q ? '换个关键词试试。' : '当前群和类型下没有数据。';
+    list.innerHTML = `<div class="memory-empty"><b>${title}</b><p>${desc}</p></div>`;
+    return;
+  }
+  list.innerHTML = data.items.map((item) => {
+    if (item.kind === 'blacklist') {
+      return `<article class="memory-item">
+        <div class="memory-head">
+          <span class="tag group">${escHtml(item.scopeLabel)}</span>
+          <span class="tag soft">黑名单</span>
+          <time>${escHtml(item.at)}</time>
+        </div>
+        <p><b>${escHtml(item.sub)}</b>${item.text && item.text !== item.sub ? ` · ${escHtml(item.text)}` : ''}</p>
+        <div class="memory-foot"><code>#${escHtml(item.sub)}</code><span>加入时间：${escHtml(item.at)}</span></div>
+      </article>`;
+    }
+    return `<article class="memory-item">
+      <div class="memory-head">
+        <span class="tag ${item.scope_kind === 'global' ? 'soft' : 'group'}">${escHtml(item.scopeLabel)}</span>
+        <span class="tag soft">${escHtml(item.kindLabel)}</span>
+        <time>${escHtml(item.at)}</time>
+      </div>
+      <p>${escHtml(item.text)}</p>
+      <div class="memory-foot">${item.score == null ? '' : `<code>分值 ${escHtml(item.score)}</code>`}<span>#${escHtml(item.id)}</span></div>
+    </article>`;
+  }).join('');
+}
+
+function renderDatabasePager(data) {
+  const pager = $('#databasePager');
+  if (!pager) return;
+  const pages = Number(data.pages) || 1;
+  const page = Number(data.page) || 1;
+  const size = Number(data.pageSize) || 10;
+  pager.innerHTML = `<div class="pager-info">共 <b>${data.total || 0}</b> 条 · <b>${page}</b> / ${pages} 页</div>
+    <div class="pager-actions">
+      <select class="select tiny" id="databasePageSize">${[10, 20, 50, 100].map((n) => `<option value="${n}" ${n === size ? 'selected' : ''}>${n} 条/页</option>`).join('')}</select>
+      <button class="btn ghost small" data-database-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>上一页</button>
+      <button class="btn ghost small" data-database-page="${page + 1}" ${page >= pages ? 'disabled' : ''}>下一页</button>
+    </div>`;
+}
+
+function renderDatabaseHeader(data) {
+  const pill = $('#databasePill');
+  if (pill) pill.textContent = data.installed ? `统一数据库 · ${data.kindLabel}` : '未检测到统一数据库';
+}
+
+async function loadDatabase(resetPage = false) {
+  if (resetPage) databaseQuery.page = 1;
+  const params = new URLSearchParams({
+    kind: databaseQuery.kind,
+    scope: databaseQuery.scope,
+    q: databaseQuery.q,
+    page: String(databaseQuery.page),
+    pageSize: String(databaseQuery.pageSize),
+  });
+  let data;
+  try {
+    data = await apiGet(`api/database?${params.toString()}`);
+  } catch (error) {
+    data = { installed: false, items: [], total: 0, pages: 1, page: 1, pageSize: 10, groups: [], kindCounts: {}, kindLabel: DB_KIND_LABELS[databaseQuery.kind] };
+    const list = $('#databaseList');
+    if (list) list.innerHTML = `<div class="memory-empty"><b>读取失败</b><p>${escHtml(error.message || error)}</p></div>`;
+  }
+  databaseState = data;
+  renderDatabaseHeader(data);
+  renderDatabaseScopes(data);
+  renderDatabaseKinds(data);
+  renderDatabasePager(data);
+  renderDatabaseList(data);
+}
+
+async function initDatabaseData() {
+  await loadDatabase(true);
+}
+
+$('#databaseScopes')?.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-scope]');
+  if (!btn) return;
+  databaseQuery.scope = btn.dataset.scope || '';
+  loadDatabase(true).catch(() => {});
+});
+
+$('#databaseKinds')?.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-kind]');
+  if (!btn) return;
+  databaseQuery.kind = btn.dataset.kind || 'blacklist';
+  if (databaseQuery.kind === 'blacklist' && databaseQuery.scope === 'global') databaseQuery.scope = '';
+  loadDatabase(true).catch(() => {});
+});
+
+$('#databasePager')?.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-database-page]');
+  if (!btn || btn.disabled) return;
+  databaseQuery.page = Number(btn.dataset.databasePage) || 1;
+  loadDatabase().catch(() => {});
+});
+
+$('#databasePager')?.addEventListener('change', (event) => {
+  if (event.target.id !== 'databasePageSize') return;
+  databaseQuery.pageSize = Number(event.target.value) || 10;
+  loadDatabase(true).catch(() => {});
+});
+
+let databaseSearchTimer = null;
+$('#databaseSearch')?.addEventListener('input', () => {
+  clearTimeout(databaseSearchTimer);
+  databaseSearchTimer = setTimeout(() => {
+    databaseQuery.q = $('#databaseSearch').value.trim();
+    loadDatabase(true).catch(() => {});
+  }, 260);
+});
+
+$('#databaseConfigBtn')?.addEventListener('click', () => {
+  openPluginPage('@nestim/koishi-plugin-qqgm-sqlite', 'database');
 });
 
 $('#migrateMemory')?.addEventListener('click', async () => {
@@ -716,6 +922,8 @@ $('#installMonitor')?.addEventListener('click', () => installPackage('@nestim/ko
 $('#rescanPlugins')?.addEventListener('click', async () => {
   try {
     renderPlugins(await apiGet('api/plugins'));
+    await initDynamicNav(true);
+    initPluginNav(true);
     showToast('已重新扫描');
   } catch (error) {
     showToast(`扫描失败：${String(error.message || error)}`);
@@ -725,8 +933,7 @@ $('#rescanPlugins')?.addEventListener('click', async () => {
 document.addEventListener('click', (event) => {
   const configButton = event.target.closest('[data-config-open]');
   if (configButton) {
-    go('config');
-    openPluginConfig(configButton.dataset.configOpen);
+    openPluginPage(configButton.dataset.configOpen);
     return;
   }
   const installButton = event.target.closest('[data-install-pkg]');
@@ -913,7 +1120,8 @@ function renderMainGroup(index) {
       } else {
         control = `<input ${field.sensitive ? 'type="password"' : ''} data-key="${field.key}" data-kind="string" value="${escHtml(value ?? field.default ?? '')}" />`;
       }
-      return `<div class="schema-field ${field.long ? 'long' : ''}">
+      const wide = field.long || field.list || field.objectList;
+      return `<div class="schema-field ${wide ? 'long' : ''}">
         <div class="schema-field-info">
           <div class="schema-field-title">${escHtml(field.label || field.key)}</div>
           <p class="schema-field-desc">${escHtml(field.description || '')}</p>
@@ -1043,60 +1251,410 @@ async function initMainSchema() {
   } catch { /* leave loading */ }
 }
 
-// ---------------------------------------------------------------- 附属配置
+// ---------------------------------------------------------------- 插件配置
 
 const PLUGIN_ICONS = {
+  monitor: ['blue', 'M4 19V5m0 14h16M8 16l3-5 3 2 4-7'],
+  meme: ['green', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM8.5 10h.01M15.5 10h.01M8.5 15c1 1.2 2.2 1.8 3.5 1.8s2.5-.6 3.5-1.8'],
+  style: ['orange', 'M4 5h16v11H8l-4 4V5Z'],
+  private: ['purple', 'M4 5h16v12H8l-4 4V5Z'],
+  database: ['slate', 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 4h8M8 12h8M8 16h5'],
+  webui: ['slate', 'M4 5h16v14H4V5Zm0 4h16M8 13h3m-3 3h6'],
+  default: ['slate', 'M4 4h16v16H4V4Z'],
   'qqgm-monitor': ['blue', 'M4 19V5m0 14h16M8 16l3-5 3 2 4-7'],
   'qqgm-meme': ['green', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM8.5 10h.01M15.5 10h.01M8.5 15c1 1.2 2.2 1.8 3.5 1.8s2.5-.6 3.5-1.8'],
   'qqgm-chat-style': ['orange', 'M4 5h16v11H8l-4 4V5Z'],
   'qqgm-private': ['purple', 'M4 5h16v12H8l-4 4V5Z'],
+  'qqgm-sqlite': ['slate', 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 4h8M8 12h8M8 16h5'],
   'qqgm-memory': ['slate', 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 4h8M8 12h8M8 16h5'],
   'qqgm-webui': ['slate', 'M4 5h16v14H4V5Zm0 4h16M8 13h3m-3 3h6'],
   'qq-group-manager': ['slate', 'M12 15.5A3.5 3.5 0 1 0 12 8.5a3.5 3.5 0 0 0 0 7Zm7-3.5c0-.6-.06-1.16-.18-1.7l2.02-1.58-2-3.46-2.38.96a8.2 8.2 0 0 0-2.94-1.7L14.2 2h-4.4l-.32 2.52a8.2 8.2 0 0 0-2.94 1.7l-2.38-.96-2 3.46 2.02 1.58A8.6 8.6 0 0 0 4 12c0 .6.06 1.16.18 1.7l-2.02 1.58 2 3.46 2.38-.96a8.2 8.2 0 0 0 2.94 1.7L9.8 22h4.4l.32-2.52a8.2 8.2 0 0 0 2.94-1.7l2.38.96 2-3.46-2.02-1.58c.12-.54.18-1.1.18-1.7Z'],
 };
 
 function pluginIcon(item) {
-  const [color, path] = PLUGIN_ICONS[item.id] || ['slate', 'M4 4h16v16H4V4Z'];
+  const [color, path] = PLUGIN_ICONS[item.icon] || PLUGIN_ICONS[item.id] || PLUGIN_ICONS.default;
   return `<span class="plugin-ico ${color} plugin-ico-svg"><svg viewBox="0 0 24 24"><path d="${path}"/></svg></span>`;
 }
 
-let pluginConfigList = null;
-let activePlugin = '';
+let pluginNavList = [];
+let dynamicPages = new Map();
+let dynamicPluginPages = new Map();
+const dynamicState = new Map();
 
-async function initPluginConfig(force = false) {
-  if (pluginConfigList && !force) {
-    if (!activePlugin) {
-      const list = pluginConfigList.plugins.filter((item) => item.id !== 'qq-group-manager');
-      const first = list.find((item) => item.installed) || list[0];
-      if (first) openPluginConfig(first.package);
+function dynamicIcon(icon) {
+  const [, path] = PLUGIN_ICONS[icon] || PLUGIN_ICONS.default;
+  return `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`;
+}
+
+async function initDynamicNav(force = false) {
+  const box = $('#dynamicNav');
+  if (!box) return;
+  if (box.dataset.loaded === '1' && !force) return;
+  try {
+    const data = await apiGet('api/pages');
+    dynamicPages = new Map((data.pages || []).map((page) => [page.id, page]));
+    dynamicPluginPages = new Map();
+    for (const page of dynamicPages.values()) {
+      if (page.plugin && !dynamicPluginPages.has(page.plugin)) dynamicPluginPages.set(page.plugin, page.id);
     }
+    box.innerHTML = [...dynamicPages.values()].map((page) => `<button class="nav-sub nav-sub-icon" data-dyn-page="${escHtml(page.id)}">
+      ${dynamicIcon(page.icon)}
+      <span>${escHtml(page.title)}</span>
+    </button>`).join('');
+    box.querySelectorAll('[data-dyn-page]').forEach((btn) => {
+      btn.addEventListener('click', () => openDynamicPage(btn.dataset.dynPage));
+    });
+    box.dataset.loaded = '1';
+  } catch {
+    box.innerHTML = '';
+  }
+}
+
+function dynamicStateFor(id) {
+  if (!dynamicState.has(id)) dynamicState.set(id, { params: {}, data: null });
+  return dynamicState.get(id);
+}
+
+function dynamicShell(meta) {
+  const actionButtons = (meta.actions || []).map((action) => (
+    `<button class="btn ${action.variant === 'primary' ? 'primary' : 'ghost'}" data-dyn-action="${escHtml(action.id)}">${escHtml(action.label)}</button>`
+  )).join('');
+  const configButton = meta.plugin
+    ? `<button class="btn ghost" data-dyn-config="${escHtml(meta.plugin)}">插件配置</button>`
+    : '';
+  const stats = (meta.stats || []).length ? '<div class="metrics" data-dyn-stats></div>' : '';
+  const selects = (meta.filters || []).filter((filter) => filter.type === 'select');
+  const search = (meta.filters || []).find((filter) => filter.type === 'search');
+  const filters = selects.length
+    ? `<div class="memory-filter-bar" data-dyn-filters><span class="filter-label">筛选：</span>${selects.map((filter) => `<select class="select tiny" data-dyn-filter="${escHtml(filter.key)}">
+        <option value="">${escHtml(filter.label)} · 全部</option>
+        ${(filter.options || []).map((option) => `<option value="${escHtml(option.value)}">${escHtml(option.label)}</option>`).join('')}
+      </select>`).join('')}</div>`
+    : '';
+  const searchBar = `<div class="memory-toolbar">
+    ${search ? `<label class="search wide"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input data-dyn-search placeholder="${escHtml(search.placeholder || '搜索…')}" /></label>` : '<span></span>'}
+    <div class="memory-pager" data-dyn-pager></div>
+  </div>`;
+  const columns = (meta.table && meta.table.columns) || [];
+  return `<div class="page-head">
+      <div><h1>${escHtml(meta.title)}</h1><p>${escHtml(meta.description || '')}</p></div>
+      <div class="head-actions">${configButton}${actionButtons}</div>
+    </div>
+    ${stats}
+    <div class="card">
+      ${filters}
+      ${searchBar}
+      <div class="dyn-table"><table class="table"><thead><tr>${columns.map((column) => `<th>${escHtml(column.label)}</th>`).join('')}</tr></thead>
+        <tbody data-dyn-body><tr><td colspan="${Math.max(1, columns.length)}"><div class="memory-empty">读取中…</div></td></tr></tbody></table></div>
+    </div>`;
+}
+
+function formatDynValue(value, format) {
+  if (value == null || value === '') return '—';
+  if (format === 'number') {
+    const number = Number(value);
+    return Number.isFinite(number) ? number.toLocaleString('zh-CN') : String(value);
+  }
+  return String(value);
+}
+
+function formatDynCell(value, format) {
+  if (value == null || value === '') return '—';
+  if (format === 'time') {
+    const stamp = Number(value);
+    if (Number.isFinite(stamp) && stamp > 0) return escHtml(new Date(stamp).toLocaleString('zh-CN', { hour12: false }));
+  }
+  if (format === 'number') return escHtml(formatDynValue(value, 'number'));
+  if (format === 'tag') return `<span class="tag soft">${escHtml(value)}</span>`;
+  return escHtml(value);
+}
+
+function renderDynamicStats(meta, section, data) {
+  const box = section.querySelector('[data-dyn-stats]');
+  if (!box) return;
+  const stats = data.stats;
+  const items = Array.isArray(stats)
+    ? stats
+    : (meta.stats || []).map((item) => ({ ...item, value: stats ? stats[item.key] : undefined }));
+  box.innerHTML = items.map((item) => `<article class="metric">
+    <div class="metric-top"><span>${escHtml(item.label || item.key)}</span></div>
+    <div class="metric-value">${escHtml(formatDynValue(item.value, item.format))}</div>
+    ${item.foot ? `<div class="metric-foot">${escHtml(item.foot)}</div>` : ''}
+  </article>`).join('');
+}
+
+function renderDynamicTable(meta, section, data) {
+  const body = section.querySelector('[data-dyn-body]');
+  if (!body) return;
+  const columns = (meta.table && meta.table.columns) || [];
+  const rows = Array.isArray(data.rows) ? data.rows : [];
+  if (!rows.length) {
+    body.innerHTML = `<tr><td colspan="${Math.max(1, columns.length)}"><div class="memory-empty"><b>暂无数据</b><p>${escHtml((meta.table && meta.table.empty) || '')}</p></div></td></tr>`;
     return;
   }
-  const nav = $('#pluginConfigNav');
+  body.innerHTML = rows.map((row) => `<tr>${columns.map((column) => `<td>${formatDynCell(row[column.key], column.format)}</td>`).join('')}</tr>`).join('');
+}
+
+function renderDynamicPager(meta, section, data) {
+  const box = section.querySelector('[data-dyn-pager]');
+  if (!box) return;
+  const page = Number(data.page) || 1;
+  const pages = Number(data.pages) || 1;
+  const total = Number(data.total) || 0;
+  const size = Number(data.pageSize) || meta.pageSize || 10;
+  box.innerHTML = `<div class="pager-info">共 <b>${total}</b> 条 · <b>${page}</b> / ${pages} 页</div>
+    <div class="pager-actions">
+      <select class="select tiny" data-dyn-size>${[10, 20, 50, 100].map((n) => `<option value="${n}" ${n === size ? 'selected' : ''}>${n} 条/页</option>`).join('')}</select>
+      <button class="btn ghost small" data-dyn-goto="${page - 1}" ${page <= 1 ? 'disabled' : ''}>上一页</button>
+      <button class="btn ghost small" data-dyn-goto="${page + 1}" ${page >= pages ? 'disabled' : ''}>下一页</button>
+    </div>`;
+}
+
+function updateDynamicFilters(meta, section, data) {
+  for (const filter of meta.filters || []) {
+    if (filter.type !== 'select' || !filter.source) continue;
+    const select = section.querySelector(`[data-dyn-filter="${filter.key}"]`);
+    const options = data.facets && data.facets[filter.source];
+    if (!select || !Array.isArray(options)) continue;
+    const current = select.value;
+    select.innerHTML = `<option value="">${escHtml(filter.label)} · 全部</option>`
+      + options.map((option) => `<option value="${escHtml(option.value)}">${escHtml(option.label)}${option.n != null ? ` (${option.n})` : ''}</option>`).join('');
+    select.value = current;
+  }
+}
+
+function bindDynamicPage(meta, section) {
+  section.querySelector('[data-dyn-config]')?.addEventListener('click', () => openPluginPage(meta.plugin));
+  section.querySelectorAll('[data-dyn-action]').forEach((btn) => {
+    btn.addEventListener('click', () => runDynamicAction(meta, btn.dataset.dynAction));
+  });
+  section.querySelectorAll('[data-dyn-filter]').forEach((select) => {
+    select.addEventListener('change', () => {
+      dynamicStateFor(meta.id).params[select.dataset.dynFilter] = select.value;
+      loadDynamicPage(meta.id, true);
+    });
+  });
+  const search = section.querySelector('[data-dyn-search]');
+  if (search) {
+    let timer = null;
+    search.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        dynamicStateFor(meta.id).params.q = search.value.trim();
+        loadDynamicPage(meta.id, true);
+      }, 260);
+    });
+  }
+  section.addEventListener('change', (event) => {
+    if (event.target.matches('[data-dyn-size]')) {
+      dynamicStateFor(meta.id).params.pageSize = event.target.value;
+      loadDynamicPage(meta.id, true);
+    }
+  });
+  section.addEventListener('click', (event) => {
+    const goto = event.target.closest('[data-dyn-goto]');
+    if (!goto || goto.disabled) return;
+    loadDynamicPage(meta.id, false, Number(goto.dataset.dynGoto));
+  });
+}
+
+function openDynamicPage(id) {
+  const meta = dynamicPages.get(id);
+  if (!meta) {
+    showToast('页面未就绪，请刷新');
+    return;
+  }
+  let section = document.getElementById(`page-dyn-${id}`);
+  if (!section) {
+    section = document.createElement('section');
+    section.className = 'page';
+    section.id = `page-dyn-${id}`;
+    $('.content')?.appendChild(section);
+  }
+  $$('.nav-item, .nav-sub').forEach((item) => item.classList.remove('active'));
+  $(`[data-dyn-page="${id}"]`)?.classList.add('active');
+  $$('.page').forEach((page) => page.classList.toggle('active', page === section));
+  const title = $('#pageTitle');
+  if (title) title.textContent = meta.title;
+  const content = $('.content');
+  if (content) content.scrollTop = 0;
+  if (window.innerWidth <= 820) closeNav();
+  if (section.dataset.rendered !== '1') {
+    section.innerHTML = dynamicShell(meta);
+    bindDynamicPage(meta, section);
+    section.dataset.rendered = '1';
+  }
+  loadDynamicPage(id, true);
+}
+
+async function loadDynamicPage(id, reset = false, page = 0) {
+  const meta = dynamicPages.get(id);
+  const section = document.getElementById(`page-dyn-${id}`);
+  if (!meta || !section) return;
+  const state = dynamicStateFor(id);
+  if (reset) {
+    state.params.page = 1;
+    state.params.pageSize = state.params.pageSize || meta.pageSize || 10;
+  }
+  if (page) state.params.page = page;
+  if (!state.params.page) state.params.page = 1;
+  const query = new URLSearchParams({ id });
+  for (const [key, value] of Object.entries(state.params)) {
+    if (value !== '' && value != null) query.set(key, String(value));
+  }
+  const body = section.querySelector('[data-dyn-body]');
+  if (body) {
+    const columns = (meta.table && meta.table.columns) || [];
+    body.innerHTML = `<tr><td colspan="${Math.max(1, columns.length)}"><div class="memory-empty">读取中…</div></td></tr>`;
+  }
+  try {
+    const result = await apiGet(`api/page?${query}`);
+    const data = result.data || {};
+    state.data = data;
+    renderDynamicStats(meta, section, data);
+    renderDynamicTable(meta, section, data);
+    renderDynamicPager(meta, section, data);
+    updateDynamicFilters(meta, section, data);
+    state.params.page = Number(data.page) || state.params.page;
+  } catch (error) {
+    if (body) {
+      const columns = (meta.table && meta.table.columns) || [];
+      body.innerHTML = `<tr><td colspan="${Math.max(1, columns.length)}"><div class="memory-empty"><b>读取失败</b><p>${escHtml(error.message || error)}</p></div></td></tr>`;
+    }
+  }
+}
+
+function pickDynamicFile(accept = '') {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    if (accept) input.accept = accept;
+    input.addEventListener('change', () => resolve(input.files && input.files[0] ? input.files[0] : null), { once: true });
+    input.click();
+  });
+}
+
+function saveDynamicDownload(blob, disposition, fallback) {
+  let filename = fallback;
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition || '');
+  const plain = /filename="?([^";]+)"?/i.exec(disposition || '');
+  if (encoded) {
+    try { filename = decodeURIComponent(encoded[1]); } catch { /* 保持默认 */ }
+  } else if (plain) {
+    filename = plain[1];
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+async function runDynamicAction(meta, actionId) {
+  const action = (meta.actions || []).find((item) => item.id === actionId);
+  if (!action) return;
+  const state = dynamicStateFor(meta.id);
+  const input = {};
+  if (action.type === 'upload') {
+    const file = await pickDynamicFile(action.accept);
+    if (!file) return;
+    input.name = file.name;
+    input.content = await file.text();
+  }
+  if ((action.type === 'confirm' || action.confirm) && !confirm(action.confirm || `确定执行「${action.label}」？`)) return;
+  try {
+    const res = await fetch(apiPath('api/page/action'), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: meta.id, action: action.id, input, params: { ...state.params } }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
+    if (action.type === 'download' || /attachment/i.test(res.headers.get('content-disposition') || '')) {
+      saveDynamicDownload(await res.blob(), res.headers.get('content-disposition'), `${meta.id}-${Date.now()}.txt`);
+      showToast('已开始下载');
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    showToast(data.message || '操作完成');
+    loadDynamicPage(meta.id, false);
+  } catch (error) {
+    showToast(`操作失败：${String(error.message || error)}`);
+  }
+}
+
+async function initPluginNav(force = false) {
+  const box = $('#pluginNav');
+  if (!box) return;
+  if (box.dataset.loaded === '1' && !force) return;
   try {
     const data = await apiGet('api/config/plugins');
-    pluginConfigList = data;
-    const subPlugins = data.plugins.filter((item) => item.id !== 'qq-group-manager');
-    const installed = subPlugins.filter((item) => item.installed);
-    const missing = subPlugins.filter((item) => !item.installed);
-    const button = (item) => `<button class="config-plugin ${item.package === activePlugin ? 'active' : ''}" data-package="${escHtml(item.package)}">
-      ${pluginIcon(item)}
-      <div><b>${escHtml(item.id)}</b><small>${escHtml(item.title)} · ${item.installed ? (item.configured ? '已启用' : '未启用') : '未安装'}</small></div>
-    </button>`;
-    if (nav) {
-      nav.innerHTML = '<div class="config-group-label">已安装</div>'
-        + (installed.map(button).join('') || '<div class="schema-loading">没有已安装的附属插件</div>')
-        + '<div class="config-group-label">未安装</div>'
-        + (missing.map(button).join('') || '<div class="schema-loading">全部已安装</div>');
-      $$('#pluginConfigNav [data-package]').forEach((btn) => btn.addEventListener('click', () => openPluginConfig(btn.dataset.package)));
-    }
-    if (!activePlugin) {
-      const first = installed[0] || data.plugins[0];
-      if (first) openPluginConfig(first.package);
-    }
-  } catch (error) {
-    if (nav) nav.innerHTML = `<div class="schema-loading">读取失败：${escHtml(error.message || error)}</div>`;
+    pluginNavList = (data.plugins || []).filter((item) => (
+      item.installed && item.id !== 'qq-group-manager' && item.id !== 'qqgm-webui'
+      && !dynamicPluginPages.has(item.package)
+    ));
+    box.innerHTML = pluginNavList.map((item) => `<button class="nav-sub nav-sub-icon" data-plugin-package="${escHtml(item.package)}">
+      <svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg>
+      <span>${escHtml(item.title || item.id)}</span>
+    </button>`).join('');
+    box.querySelectorAll('[data-plugin-package]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pkg = btn.dataset.pluginPackage;
+        const pageId = dynamicPluginPages.get(pkg);
+        if (pageId) openDynamicPage(pageId);
+        else if (pkg === '@nestim/koishi-plugin-qqgm-sqlite') openDatabasePage();
+        else openPluginPage(pkg);
+      });
+    });
+    box.dataset.loaded = '1';
+  } catch {
+    box.innerHTML = '';
   }
+}
+
+$('#pluginConfigBack')?.addEventListener('click', () => {
+  if (pluginConfigBackTo === 'database') openDatabasePage();
+});
+
+function openDatabasePage() {
+  $$('.nav-item, .nav-sub').forEach((item) => item.classList.remove('active'));
+  $$('#pluginNav [data-plugin-package]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.pluginPackage === '@nestim/koishi-plugin-qqgm-sqlite');
+  });
+  $$('.page').forEach((item) => item.classList.toggle('active', item.id === 'page-database'));
+  const title = $('#pageTitle');
+  if (title) title.textContent = '数据库';
+  const content = $('.content');
+  if (content) content.scrollTop = 0;
+  if (window.innerWidth <= 820) closeNav();
+  initDatabaseData();
+}
+
+let pluginConfigBackTo = '';
+
+function openPluginPage(pkg, backTo = '') {
+  pluginConfigBackTo = backTo;
+  const back = $('#pluginConfigBack');
+  if (back) back.hidden = backTo !== 'database';
+  const meta = pluginNavList.find((item) => item.package === pkg);
+  const label = meta?.title || meta?.id || pkg.replace('@nestim/koishi-plugin-', '');
+  $$('.nav-item, .nav-sub').forEach((item) => item.classList.remove('active'));
+  $$('#pluginNav [data-plugin-package]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.pluginPackage === pkg);
+  });
+  $$('.page').forEach((item) => item.classList.toggle('active', item.id === 'page-plugin-config'));
+  const title = $('#pageTitle');
+  if (title) title.textContent = label;
+  const heading = $('#pluginConfigTitle');
+  if (heading) heading.textContent = label;
+  const desc = $('#pluginConfigDesc');
+  if (desc) desc.textContent = pkg;
+  const content = $('.content');
+  if (content) content.scrollTop = 0;
+  if (window.innerWidth <= 820) closeNav();
+  openPluginConfig(pkg);
 }
 
 const fieldRegistry = new Map();
@@ -1228,8 +1786,6 @@ function groupFields(fields) {
 }
 
 async function openPluginConfig(pkg) {
-  activePlugin = pkg;
-  $$('#pluginConfigNav [data-package]').forEach((btn) => btn.classList.toggle('active', btn.dataset.package === pkg));
   const form = $('#pluginConfigForm');
   if (!form) return;
   form.innerHTML = '<div class="schema-loading">读取插件配置…</div>';
@@ -1256,10 +1812,9 @@ async function openPluginConfig(pkg) {
   const badges = `<span class="status ${info.configured ? 'ok' : 'warn'}">${info.configured ? '已启用' : '未启用'}</span>`;
   fieldRegistry.clear();
   fieldSeq = 0;
-  const fieldHtml = groupFields(info.fields).map(([group, fields]) => `<div class="form-section"><h3>${escHtml(group)}</h3>`
-    + fields.map((field) => {
-      const wide = field.long || field.list || field.objectList;
-      return `<div class="schema-field ${wide ? 'long' : ''}">
+  const fieldRow = (field) => {
+    const wide = field.long || field.list || field.objectList;
+    return `<div class="schema-field ${wide ? 'long' : ''}">
         <div class="schema-field-info">
           <div class="schema-field-title">${escHtml(field.label || field.key)}</div>
           ${field.description ? `<p class="schema-field-desc">${escHtml(field.description)}</p>` : ''}
@@ -1267,8 +1822,14 @@ async function openPluginConfig(pkg) {
         </div>
         <div class="schema-field-control" data-plugin-field="${field.key}" data-field-id="${registerField(field)}">${fieldControl(field, info.values[field.key])}</div>
       </div>`;
-    }).join('')
-    + '</div>').join('');
+  };
+  // 总开关（enabled）固定放最上方，其余字段按原分组显示。
+  const switchField = info.fields.find((field) => field.key === 'enabled' && field.type === 'boolean');
+  const restFields = switchField ? info.fields.filter((field) => field !== switchField) : info.fields;
+  const fieldHtml = (switchField ? `<div class="form-section form-toggle"><h3>总开关</h3>${fieldRow(switchField)}</div>` : '')
+    + groupFields(restFields).map(([group, fields]) => `<div class="form-section"><h3>${escHtml(group)}</h3>`
+      + fields.map(fieldRow).join('')
+      + '</div>').join('');
   form.innerHTML = `<div class="form-head"><div><h2>${escHtml(info.title || info.name)}</h2><p>${escHtml(info.name)} · v${escHtml(info.version || '未知')}${info.instance ? ` · ${escHtml(info.instance)}` : ''}</p></div>${badges}</div>`
     + (pkg === '@nestim/koishi-plugin-qqgm-memory' ? '<div class="sync-note" id="memorySyncNote">记忆后端状态读取中…</div>' : '')
     + fieldHtml
@@ -1333,10 +1894,11 @@ async function updateMemorySyncNote() {
   if (!note) return;
   try {
     const data = await apiGet('api/memory');
-    const backend = data.backend === 'sqlite' ? 'SQLite' : 'MD';
+    const unified = data.backend === 'qqgm-sqlite';
+    const backend = unified ? '统一数据库（qqgm-sqlite）' : (data.backend === 'sqlite' ? 'SQLite' : 'MD');
     note.innerHTML = `主插件当前后端：<b>${backend}</b> · SQLite 里 ${data.sqliteTotal || 0} 条 · MD 识别 ${data.md?.total || 0} 条。`
-      + (data.backend === 'sqlite' ? ' 当前由 SQLite 提供数据。' : ' 切到 SQLite 前先迁移并备份 MD。');
-    note.classList.toggle('ok', data.backend === 'sqlite');
+      + (unified ? ' 记忆/黑名单/词库当前由统一数据库提供。' : (data.backend === 'sqlite' ? ' 当前由 SQLite 提供数据。' : ' 切到 SQLite 前先迁移并备份 MD。'));
+    note.classList.toggle('ok', unified || data.backend === 'sqlite');
   } catch {
     note.textContent = '记忆后端状态读取失败';
   }
@@ -1534,7 +2096,7 @@ if (memorySearch) {
   });
 }
 
-$('#memoryBackend')?.addEventListener('click', () => showToast('可在「附属配置 → qqgm-memory」里切换主插件后端'));
+$('#memoryBackend')?.addEventListener('click', () => showToast('可在左侧 qqgm-memory 里切换主插件后端'));
 
 $('#refreshData')?.addEventListener('click', () => location.reload());
 
@@ -1564,5 +2126,9 @@ $('#refreshOverview')?.addEventListener('click', () => {
 initOverview().then(() => loadTrend(Number($('#trendRange')?.value) || 7));
 initMemoryData();
 initMainSchema();
-initPluginConfig();
+initDynamicNav().then(() => {
+  initPluginNav();
+  const target = params.get('page');
+  if (target && target.startsWith('dyn:')) go(target);
+});
 loadLogs();

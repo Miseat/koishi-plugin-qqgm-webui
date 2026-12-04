@@ -221,7 +221,7 @@ code { background: #f2f5f9; color: #55657d; border-radius: 4px; padding: 1px 4px
 .add-inner p { font-size: 10.5px; margin: 0 0 4px; }
 
 /* memory */
-.memory-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; }
+.memory-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px; }
 .scope-list { padding: 16px 12px; height: fit-content; }
 .scope-list h3 { font-size: 10px; text-transform: uppercase; letter-spacing: .12em; color: #9aa7b8; margin: 4px 8px 8px; }
 .scope-list h3.mt { margin-top: 18px; }
@@ -229,10 +229,21 @@ code { background: #f2f5f9; color: #55657d; border-radius: 4px; padding: 1px 4px
 .scope b { font-size: 10px; color: #9ba8ba; font-weight: 500; }
 .scope.active { background: #eef3ff; color: #3f68d8; }
 .scope.active b { color: #4f7df3; }
-.memory-toolbar { display: flex; gap: 9px; margin-bottom: 8px; align-items: center; }
+.scope.zero { opacity: .48; }
+.scope-global-box { padding: 5px; margin: 0 0 8px; background: #f7f9fc; border: 1px solid #e8eef7; border-radius: 8px; }
+.scope-global-box .scope { font-weight: 600; }
+.memory-filter-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 10px; background: #f8fafc; border: 1px solid #eef2f7; border-radius: 8px; }
+.filter-label { font-size: 11px; color: #6d7c91; margin-right: 2px; white-space: nowrap; }
+.filter-chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 6px; border: 1px solid transparent; background: #f4f7fb; color: #5d7089; font-size: 11px; line-height: 1; }
+.filter-chip b { font-size: 9.5px; font-weight: 500; color: #97a5b7; }
+.filter-chip.active { background: #eef3ff; border-color: #d9e5ff; color: #3f68d8; }
+.filter-chip.active b { color: #4f7df3; }
+.filter-chip.zero { opacity: .45; }
+.memory-toolbar { display: flex; gap: 9px; margin-bottom: 8px; align-items: center; flex-wrap: wrap; }
 .memory-count { font-size: 10.5px; color: #8d9aab; white-space: nowrap; }
 .memory-pager { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 4px 2px; border-top: 1px solid #f1f4f8; margin-top: 6px; flex-wrap: wrap; }
-.pager-info { font-size: 10.5px; color: #8d9aab; }
+.memory-toolbar .memory-pager { padding: 0; border: 0; margin: 0; flex-wrap: nowrap; margin-left: auto; }
+.pager-info { font-size: 10.5px; color: #8d9aab; white-space: nowrap; }
 .pager-info b { color: #3f4e63; }
 .pager-actions { display: flex; align-items: center; gap: 6px; }
 .btn.small:disabled { opacity: .45; cursor: not-allowed; }
@@ -462,6 +473,7 @@ code { background: #f2f5f9; color: #55657d; border-radius: 4px; padding: 1px 4px
   .metrics, .metrics.three { grid-template-columns: 1fr 1fr; }
   .plugin-grid, .memory-layout, .config-layout, .welcome-grid { grid-template-columns: 1fr; }
   .scope-list { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 12px; }
+  .scope-global-box { width: 100%; }
   .scope-list h3 { width: 100%; margin: 2px 6px 2px; }
   .scope-list h3.mt { margin-top: 8px; }
   .scope { width: auto; gap: 8px; }
@@ -490,3 +502,9 @@ code { background: #f2f5f9; color: #55657d; border-radius: 4px; padding: 1px 4px
   .welcome-actions { flex-wrap: wrap; }
   .brand { padding-bottom: 18px; }
 }
+
+/* 插件自注册页面（WebUI SDK）：复用现有卡片/表格样式，只补横向滚动 */
+.dyn-table { overflow-x: auto; }
+.dyn-table .table { margin: 0; }
+.dyn-table .memory-empty { padding: 26px 0; }
+#dynamicNav:empty { display: none; }

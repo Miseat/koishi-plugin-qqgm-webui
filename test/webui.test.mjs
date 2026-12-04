@@ -14,7 +14,7 @@ import { createRequire } from 'node:module';
 
 const WEBUI = path.resolve(import.meta.dirname, '..');
 const MAIN = path.resolve(WEBUI, '..', 'nestim-qq-group-manager');
-const MEMORY = path.resolve(WEBUI, '..', 'qqgm-memory');
+const SQLITE = path.resolve(WEBUI, '..', 'qqgm-sqlite');
 const requireMain = createRequire(path.join(MAIN, 'package.json'));
 
 let temp;
@@ -22,6 +22,7 @@ let server;
 let base;
 let ctx;
 let routes = [];
+let unregisterDemo = null;
 
 function junction(target, link) {
   fs.mkdirSync(path.dirname(link), { recursive: true });
@@ -46,7 +47,7 @@ function writeKoishiYml() {
     '    memoryBackend: md',
     '    memoryDbFile: data/qqgm-memory.sqlite',
     '    aiContextWindow: 30',
-    "  '@nestim/qqgm-memory:mem1':",
+    "  '@nestim/qqgm-sqlite:sql1':",
     '    enabled: true',
     '    dbFile: data/qqgm-memory.sqlite',
     '    allowedUserIds:',
@@ -138,10 +139,10 @@ before(async () => {
   fs.copyFileSync(path.join(WEBUI, 'package.json'), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-webui', 'package.json'));
 
   junction(path.join(MAIN), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qq-group-manager'));
-  // 记忆插件复制进来，保证它 require('koishi') 能解析到临时目录里的 koishi
-  copyDir(path.join(MEMORY, 'lib'), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-memory', 'lib'));
-  fs.copyFileSync(path.join(MEMORY, 'index.js'), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-memory', 'index.js'));
-  fs.copyFileSync(path.join(MEMORY, 'package.json'), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-memory', 'package.json'));
+  // 数据库插件复制进来，保证它 require('koishi') 能解析到临时目录里的 koishi
+  copyDir(path.join(SQLITE, 'lib'), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-sqlite', 'lib'));
+  fs.copyFileSync(path.join(SQLITE, 'index.js'), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-sqlite', 'index.js'));
+  fs.copyFileSync(path.join(SQLITE, 'package.json'), path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-sqlite', 'package.json'));
   junction(path.join(MAIN, 'node_modules', 'koishi'), path.join(temp, 'node_modules', 'koishi'));
   junction(path.join(MAIN, 'node_modules', '.pnpm', 'js-yaml@4.3.2', 'node_modules', 'js-yaml'), path.join(temp, 'node_modules', 'js-yaml'));
 
@@ -155,12 +156,50 @@ before(async () => {
       { selfId: '1905541431', platform: 'qq', status: 0, user: { name: 'QQ Bot' } },
     ],
     logger: () => ({ info() {}, warn() {}, error() {}, debug() {} }),
+    root: { get() { return undefined; }, set() {} },
     server: {
       get(pathname, handler) { routes.push({ method: 'GET', path: pathname, handler }); },
       post(pathname, handler) { routes.push({ method: 'POST', path: pathname, handler }); },
     },
     on() {},
   };
+
+  // SDK：模拟一个附属插件自注册页面，验证 WebUI 不写死插件也能渲染与执行动作。
+  const { createRegistry } = requireMain(path.join(
+    temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-webui', 'lib', 'sdk.js',
+  ));
+  unregisterDemo = createRegistry().registerPage({
+    id: 'demo',
+    plugin: '@nestim/koishi-plugin-qqgm-sqlite',
+    title: '演示页',
+    icon: 'database',
+    order: 1,
+    filters: [{ key: 'kind', label: '类型', type: 'select', source: 'kinds' }],
+    stats: [{ key: 'total', label: '总数', format: 'number' }],
+    table: {
+      columns: [
+        { key: 'name', label: '名称' },
+        { key: 'at', label: '时间', format: 'time' },
+      ],
+    },
+    actions: [
+      { id: 'export', label: '导出', type: 'download' },
+      { id: 'echo', label: '回声' },
+    ],
+    load: async (params) => ({
+      stats: { total: 2 },
+      rows: [{ name: `a-${params.kind || 'all'}`, at: 1700000000000 }],
+      total: 2,
+      page: 1,
+      pages: 1,
+      pageSize: 10,
+      facets: { kinds: [{ value: 'a', label: 'A', n: 2 }] },
+    }),
+    api: {
+      export: async () => ({ download: { filename: 'demo.txt', content: 'hello' } }),
+      echo: async (input) => ({ echo: input.value }),
+    },
+  });
 
   const webui = requireMain(path.join(temp, 'node_modules', '@nestim', 'koishi-plugin-qqgm-webui', 'index.js'));
   webui.apply(ctx, {
@@ -178,6 +217,7 @@ before(async () => {
 });
 
 after(async () => {
+  if (unregisterDemo) unregisterDemo();
   if (server) await new Promise((resolve) => server.close(resolve));
   if (temp) fs.rmSync(temp, { recursive: true, force: true });
 });
@@ -212,11 +252,83 @@ test('Bot 状态来自 ctx.bots，不再写死在线', async () => {
 test('附属插件列表带安装/启用状态', async () => {
   const { data } = await getJson('/qqgm/api/config/plugins');
   const names = data.plugins.map((item) => item.id);
-  assert.ok(names.includes('qqgm-memory'));
+  assert.ok(names.includes('qqgm-sqlite'));
   assert.ok(names.includes('qqgm-webui'));
-  const memory = data.plugins.find((item) => item.id === 'qqgm-memory');
-  assert.equal(memory.installed, true);
-  assert.equal(memory.configured, true);
+  const sqlite = data.plugins.find((item) => item.id === 'qqgm-sqlite');
+  assert.equal(sqlite.installed, true);
+  assert.equal(sqlite.configured, true);
+  assert.equal(sqlite.title, '数据库', '标题来自 package.json 的 koishi.webui 清单');
+});
+
+test('插件扫描：忽略 .bak / .bak. 备份目录', () => {
+  const base = path.join(temp, 'scan');
+  const root = path.join(base, 'node_modules', '@nestim');
+  const real = path.join(root, 'koishi-plugin-foo');
+  const backup = path.join(root, 'koishi-plugin-foo.bak.0.1.0');
+  fs.mkdirSync(real, { recursive: true });
+  fs.mkdirSync(backup, { recursive: true });
+  fs.writeFileSync(path.join(real, 'package.json'), JSON.stringify({
+    name: '@nestim/koishi-plugin-foo',
+    version: '2.0.0',
+    koishi: { webui: { title: 'Foo' } },
+  }));
+  fs.writeFileSync(path.join(backup, 'package.json'), JSON.stringify({
+    name: '@nestim/koishi-plugin-foo',
+    version: '1.0.0',
+  }));
+  const { pluginList } = requireMain(path.join(WEBUI, 'lib', 'data.js'));
+  const list = pluginList({ baseDir: base });
+  const foo = list.list.find((item) => item.id === 'foo');
+  assert.equal(foo.version, '2.0.0');
+  assert.equal(foo.title, 'Foo');
+});
+
+test('SDK：插件自注册页面出现在 /api/pages', async () => {
+  const { data } = await getJson('/qqgm/api/pages');
+  assert.equal(data.version, 1);
+  const demo = data.pages.find((page) => page.id === 'demo');
+  assert.ok(demo);
+  assert.equal(demo.title, '演示页');
+  assert.equal(demo.plugin, '@nestim/koishi-plugin-qqgm-sqlite');
+  assert.equal(demo.load, undefined, '页面描述不能把函数序列化给前端');
+});
+
+test('SDK：按页面描述取数，筛选参数原样透传', async () => {
+  const { data } = await getJson('/qqgm/api/page?id=demo&kind=a');
+  assert.equal(data.ok, true);
+  assert.equal(data.data.stats.total, 2);
+  assert.equal(data.data.rows[0].name, 'a-a');
+  assert.equal(data.data.facets.kinds[0].value, 'a');
+});
+
+test('SDK：动作支持 JSON 返回与文件下载', async () => {
+  const echo = await fetch(url('/qqgm/api/page/action?token=secret-token'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 'demo', action: 'echo', input: { value: 'hi' } }),
+  });
+  assert.equal(echo.status, 200);
+  assert.equal((await echo.json()).echo, 'hi');
+
+  const file = await fetch(url('/qqgm/api/page/action?token=secret-token'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 'demo', action: 'export', input: {} }),
+  });
+  assert.equal(file.status, 200);
+  assert.match(file.headers.get('content-disposition') || '', /attachment/);
+  assert.equal(await file.text(), 'hello');
+});
+
+test('SDK：未知页面与未知动作分别返回 404/400', async () => {
+  const missing = await getJson('/qqgm/api/page?id=nope');
+  assert.equal(missing.res.status, 404);
+  const badAction = await fetch(url('/qqgm/api/page/action?token=secret-token'), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 'demo', action: 'nope', input: {} }),
+  });
+  assert.equal(badAction.status, 400);
 });
 
 test('访问令牌可以读取（前端用小眼睛切换显示）', async () => {
@@ -227,24 +339,23 @@ test('访问令牌可以读取（前端用小眼睛切换显示）', async () =>
   assert.equal(data.values.token, 'secret-token');
 });
 
-test('记忆面板：主插件后端字段可选且与状态同源', async () => {
-  const { data } = await getJson('/qqgm/api/config/plugin?name=@nestim/koishi-plugin-qqgm-memory');
-  const backend = data.fields.find((field) => field.key === 'memoryBackend');
-  assert.ok(backend, '必须有主插件 memoryBackend 字段');
-  assert.equal(backend.foreign, 'main');
-  assert.deepEqual(backend.options, ['md', 'sqlite']);
-  assert.equal(backend.value, 'md');
-  const dbField = data.fields.find((field) => field.key === 'memoryDbFile');
-  assert.equal(dbField.value, 'data/qqgm-memory.sqlite');
+test('数据库插件配置：总开关与库文件来自自身 Schema', async () => {
+  const { data } = await getJson('/qqgm/api/config/plugin?name=@nestim/koishi-plugin-qqgm-sqlite');
+  const enabled = data.fields.find((field) => field.key === 'enabled');
+  assert.ok(enabled, '必须有总开关字段');
+  assert.equal(enabled.type, 'boolean');
+  const dbField = data.fields.find((field) => field.key === 'dbFile');
+  assert.ok(dbField);
+  assert.equal(data.values.dbFile, 'data/qqgm-memory.sqlite');
 });
 
-test('保存记忆后端：只改主插件字段，保留其它 yaml', async () => {
+test('保存附属插件配置：只改目标插件字段，保留其它 yaml', async () => {
   const res = await fetch(url('/qqgm/api/config/plugin?token=secret-token'), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      name: '@nestim/koishi-plugin-qqgm-memory',
-      values: { memoryBackend: 'sqlite', dbFile: 'data/qqgm-memory.sqlite' },
+      name: '@nestim/koishi-plugin-qqgm-sqlite',
+      values: { dbFile: 'data/qqgm-memory.sqlite' },
     }),
   });
   assert.equal(res.status, 200);
@@ -252,8 +363,7 @@ test('保存记忆后端：只改主插件字段，保留其它 yaml', async () 
   assert.equal(data.ok, true);
   assert.ok(data.backup && fs.existsSync(data.backup));
   const yml = fs.readFileSync(path.join(temp, 'koishi.yml'), 'utf8');
-  assert.match(yml, /memoryBackend: "sqlite"/);
-  assert.match(yml, /@nestim\/qqgm-memory:mem1/);
+  assert.match(yml, /@nestim\/qqgm-sqlite:sql1/);
   assert.match(yml, /allowedUserIds:/);
 });
 
