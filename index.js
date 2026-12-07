@@ -13,6 +13,7 @@ const { pluginList, monitor, monitorTrend, monitorExport, memory, database } = r
 const { readMemoryConfig, writeMemoryConfig } = require('./lib/config');
 const { scan: scanMemoryMd } = require('./lib/memory-md');
 const { groups: mainGroups, readMainConfig, writeMainValues } = require('./lib/main-schema');
+const { groupCatalog } = require('./lib/groups');
 const { readPluginConfig, writePluginConfig } = require('./lib/plugin-config');
 const { botStatus } = require('./lib/bot');
 const { createLogBuffer } = require('./lib/logbuf');
@@ -384,6 +385,13 @@ function apply(ctx, config) {
       groups: schema,
       values: cfg.values,
     });
+  });
+
+  // 群列表：优先取 OneBot 适配器的群（带群名），失败时退回已配置的群号。
+  ctx.server.get(`${route}/api/groups`, async (koa) => {
+    if (!guard(koa)) return;
+    const cfg = readMainConfig(ctx);
+    json(koa, await groupCatalog(ctx, cfg.values.groupRules));
   });
 
   ctx.server.post(`${route}/api/config/main`, async (koa) => {

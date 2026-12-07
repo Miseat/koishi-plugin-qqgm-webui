@@ -4,9 +4,40 @@ const titles = {
   monitor: '监控',
   memory: '记忆库',
   database: '数据库',
+  'group-config': '分群配置',
   'main-schema': '主插件配置',
   logs: '日志',
 };
+
+// 分群配置页：一个群 + 一个功能，只编辑该功能下的覆盖字段。
+const GROUP_FUNCTIONS = [
+  {
+    id: 'ai',
+    title: 'AI 回复',
+    keys: ['enableAiReply', 'aiMessageThreshold', 'aiRandomReplyProbability', 'aiPseudoRandom', 'aiPseudoRandomStep', 'aiMinReplyIntervalSeconds', 'aiCooldownNotice'],
+  },
+  {
+    id: 'words',
+    title: '词库',
+    keys: ['bannedWords', 'whitelistKeywords', 'strongKeywords', 'whitelistOnlyOwners'],
+  },
+  {
+    id: 'moderation',
+    title: '消息管控',
+    keys: ['blockCardMessage', 'blockForwardMessage', 'autoDeleteViolation', 'sendViolationNotice', 'autoMuteEnabled', 'autoMuteThreshold', 'autoMuteMinutes', 'autoKickEnabled', 'autoKickThreshold', 'autoViolationWindowMinutes'],
+  },
+  {
+    id: 'join',
+    title: '入群审核',
+    keys: ['enableJoinRequestReview'],
+  },
+  {
+    id: 'blacklist',
+    title: '黑名单',
+    keys: ['blacklistEnabled'],
+  },
+];
+let groupConfig = null;
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -98,6 +129,7 @@ function go(page) {
   if (page === 'database') initDatabaseData();
   if (page === 'monitor') initMonitor();
   if (page === 'main-schema' && mainSchema) openMainGroup(activeMainGroup || 0);
+  if (page === 'group-config') initGroupConfig();
 }
 
 $$('.nav-item').forEach((item) => item.addEventListener('click', () => go(item.dataset.page)));
@@ -940,6 +972,259 @@ document.addEventListener('click', (event) => {
   if (installButton) installPackage(installButton.dataset.installPkg);
 });
 
+// ---------------------------------------------------------------- 分群配置
+
+const GROUP_AI_KEYS = GROUP_FUNCTIONS.find((item) => item.id === 'ai').keys;
+
+function groupConfigHasValue(rule) {
+  return Object.entries(rule || {}).some(([key, value]) => {
+    if (key === 'guildId') return false;
+    if (value === undefined || value === null || value === '') return false;
+    if (Array.isArray(value) && !value.length) return false;
+    return true;
+  });
+}
+
+function groupConfigMergeGroups(catalog, rules) {
+  const map = new Map();
+  for (const item of catalog || []) {
+    const id = String(item?.guildId || '').trim();
+    if (id) map.set(id, { guildId: id, name: String(item?.name || '') });
+  }
+  for (const rule of rules || []) {
+    const id = String(rule?.guildId || '').trim();
+    if (id && !map.has(id)) map.set(id, { guildId: id, name: '' });
+  }
+  return [...map.values()].sort((a, b) => a.guildId.localeCompare(b.guildId));
+}
+
+function groupConfigRule(guildId) {
+  return (groupConfig?.rules || []).find((rule) => String(rule?.guildId || '').trim() === guildId) || null;
+}
+
+function groupConfigCurrentFunction() {
+  return GROUP_FUNCTIONS.find((item) => item.id === groupConfig.selectedFunction) || GROUP_FUNCTIONS[0];
+}
+
+function groupConfigFields() {
+  const fn = groupConfigCurrentFunction();
+  return (groupConfig.fields || []).filter((field) => fn.keys.includes(field.key));
+}
+
+async function initGroupConfig(force = false) {
+  if (groupConfig?.loaded && !force) {
+    renderGroupConfig();
+    return;
+  }
+  const body = $('#groupConfigBody');
+  if (body) body.innerHTML = '<div class="memory-empty">读取中…</div>';
+  try {
+    const [main, catalog] = await Promise.all([
+      apiGet('api/config/main'),
+      apiGet('api/groups').catch(() => ({ groups: [] })),
+    ]);
+    const groupField = (main.groups || [])
+      .flatMap((group) => group.fields || [])
+      .find((field) => field.key === 'groupRules');
+    if (!groupField?.itemFields?.length) throw new Error('主插件缺少 groupRules 定义');
+
+    const rules = Array.isArray(main.values?.groupRules)
+      ? main.values.groupRules.map((rule) => ({ ...rule }))
+      : [];
+    // 兼容 1.7.5 预览版遗留的 aiGroupRules：读取时并回对应群。
+    const legacyAi = Array.isArray(main.values?.aiGroupRules) ? main.values.aiGroupRules : [];
+    for (const item of legacyAi) {
+      const id = String(item?.guildId || '').trim();
+      if (!id) continue;
+      let rule = rules.find((entry) => String(entry?.guildId || '').trim() === id);
+      if (!rule) {
+        rule = { guildId: id };
+        rules.push(rule);
+      }
+      for (const key of GROUP_AI_KEYS) {
+        if (rule[key] === undefined && item[key] !== undefined && item[key] !== null) rule[key] = item[key];
+      }
+    }
+
+    const groups = groupConfigMergeGroups(catalog.groups, rules);
+    groupConfig = {
+      fields: groupField.itemFields,
+      rules,
+      groups,
+      selectedGroup: groups[0]?.guildId || '',
+      selectedFunction: GROUP_FUNCTIONS[0].id,
+      search: '',
+      loaded: true,
+    };
+    const search = $('#groupConfigSearch');
+    if (search) search.value = '';
+    renderGroupConfig();
+  } catch (error) {
+    if (body) body.innerHTML = `<div class="memory-empty">读取失败：${escHtml(error.message || error)}</div>`;
+  }
+}
+
+function groupConfigMatches(item) {
+  const query = String(groupConfig.search || '').trim().toLowerCase();
+  if (!query) return true;
+  return String(item.guildId).toLowerCase().includes(query)
+    || String(item.name || '').toLowerCase().includes(query);
+}
+
+function renderGroupPicker() {
+  const list = $('#groupPickerList');
+  if (!list) return;
+  const items = groupConfig.groups.filter(groupConfigMatches);
+  list.innerHTML = items.length
+    ? items.map((item) => `<button type="button" class="group-picker-item ${item.guildId === groupConfig.selectedGroup ? 'active' : ''}" data-group-pick="${escHtml(item.guildId)}"><b>${escHtml(item.name || '未获取群名')}</b><span>${escHtml(item.guildId)}</span></button>`).join('')
+    : '<div class="group-picker-empty">没有匹配的群</div>';
+  const label = $('#groupPickerLabel');
+  const current = groupConfig.groups.find((item) => item.guildId === groupConfig.selectedGroup);
+  if (label) label.textContent = current ? (current.name || current.guildId) : '选择群';
+}
+
+function renderGroupFunctionFilters() {
+  const box = $('#groupFunctionFilters');
+  if (!box) return;
+  box.innerHTML = '<span class="filter-label">筛选功能：</span>'
+    + GROUP_FUNCTIONS.map((fn) => {
+      const count = (groupConfig.fields || []).filter((field) => fn.keys.includes(field.key)).length;
+      return `<button type="button" class="filter-chip ${fn.id === groupConfig.selectedFunction ? 'active' : ''}" data-group-function="${fn.id}">${escHtml(fn.title)} <b>${count}</b></button>`;
+    }).join('');
+}
+
+function renderGroupConfigPanel() {
+  const body = $('#groupConfigBody');
+  if (!body) return;
+  const guildId = groupConfig.selectedGroup;
+  if (!guildId) {
+    body.innerHTML = '<div class="memory-empty">先选择一个群</div>';
+    return;
+  }
+  const group = groupConfig.groups.find((item) => item.guildId === guildId);
+  const fn = groupConfigCurrentFunction();
+  const fields = groupConfigFields();
+  const rule = groupConfigRule(guildId) || {};
+  body.innerHTML = `<div class="group-config-head">
+      <div><h2>${escHtml(group?.name || '未获取群名')}</h2><p>群号 ${escHtml(guildId)} · ${escHtml(fn.title)} · ${fields.length} 项</p></div>
+      <span class="badge soft">${rule.guildId ? '已配置' : '未配置'}</span>
+    </div>
+    <div class="group-config-fields">${fields.map((field) => groupFieldHtml(field, rule[field.key])).join('')}</div>`;
+}
+
+function renderGroupConfig() {
+  if (!groupConfig) return;
+  renderGroupPicker();
+  renderGroupFunctionFilters();
+  renderGroupConfigPanel();
+}
+
+function collectGroupFields(fields, root) {
+  const values = {};
+  for (const field of fields) {
+    if (field.list) {
+      const list = collectList(root.querySelector(`[data-list-key="${field.key}"]`), field);
+      if (list.length) values[field.key] = list;
+      continue;
+    }
+    const input = root.querySelector(`[data-group-field="${field.key}"]`);
+    if (!input || input.value === '') continue;
+    if (field.type === 'boolean') values[field.key] = input.value === 'true';
+    else if (field.type === 'number') values[field.key] = Number(input.value);
+    else if (field.json) {
+      try { values[field.key] = JSON.parse(input.value); } catch { /* 忽略非法 JSON */ }
+    } else values[field.key] = input.value;
+  }
+  return values;
+}
+
+async function saveGroupConfig() {
+  if (!groupConfig?.selectedGroup) {
+    showToast('先选择一个群');
+    return;
+  }
+  const guildId = groupConfig.selectedGroup;
+  const fields = groupConfigFields();
+  const collected = collectGroupFields(fields, $('#groupConfigBody'));
+  let rule = groupConfigRule(guildId);
+  if (!rule) {
+    rule = { guildId };
+    groupConfig.rules.push(rule);
+  }
+  for (const field of fields) {
+    if (collected[field.key] === undefined) delete rule[field.key];
+    else rule[field.key] = collected[field.key];
+  }
+  groupConfig.rules = groupConfig.rules.filter((entry) => groupConfigHasValue(entry));
+  try {
+    await apiPost('api/config/main', { values: { groupRules: groupConfig.rules } });
+    showToast('已保存，重启 Koishi 后生效');
+    renderGroupConfig();
+  } catch (error) {
+    showToast(`保存失败：${String(error.message || error)}`);
+  }
+}
+
+function addGroupConfigGroup() {
+  const input = $('#groupAddInput');
+  const guildId = String(input?.value || '').trim();
+  if (!/^\d{5,12}$/.test(guildId)) {
+    showToast('请输入正确的群号');
+    return;
+  }
+  if (!groupConfig.groups.some((item) => item.guildId === guildId)) {
+    groupConfig.groups.push({ guildId, name: '' });
+    groupConfig.groups.sort((a, b) => a.guildId.localeCompare(b.guildId));
+  }
+  groupConfig.selectedGroup = guildId;
+  groupConfig.search = '';
+  if (input) input.value = '';
+  const search = $('#groupConfigSearch');
+  if (search) search.value = '';
+  const row = $('#groupAddRow');
+  if (row) row.hidden = true;
+  renderGroupConfig();
+}
+
+$('#groupConfigSearch')?.addEventListener('input', (event) => {
+  if (!groupConfig) return;
+  groupConfig.search = event.target.value || '';
+  renderGroupPicker();
+});
+$('#groupPickerBtn')?.addEventListener('click', () => {
+  const list = $('#groupPickerList');
+  if (list) list.hidden = !list.hidden;
+});
+$('#groupPickerList')?.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-group-pick]');
+  if (!button || !groupConfig) return;
+  groupConfig.selectedGroup = button.dataset.groupPick;
+  const list = $('#groupPickerList');
+  if (list) list.hidden = true;
+  renderGroupConfig();
+});
+$('#groupFunctionFilters')?.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-group-function]');
+  if (!button || !groupConfig) return;
+  groupConfig.selectedFunction = button.dataset.groupFunction;
+  renderGroupConfig();
+});
+$('#groupAddBtn')?.addEventListener('click', () => {
+  const row = $('#groupAddRow');
+  if (!row) return;
+  row.hidden = !row.hidden;
+  if (!row.hidden) $('#groupAddInput')?.focus();
+});
+$('#groupAddConfirm')?.addEventListener('click', addGroupConfigGroup);
+$('#groupAddCancel')?.addEventListener('click', () => {
+  const row = $('#groupAddRow');
+  if (row) row.hidden = true;
+});
+$('#groupAddInput')?.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') addGroupConfigGroup();
+});
+$('#saveGroupConfig')?.addEventListener('click', saveGroupConfig);
+
 // ---------------------------------------------------------------- 主插件配置
 
 let mainSchema = null;
@@ -1028,12 +1313,12 @@ function groupCardHtml(field, group = {}, collapsed = true) {
 function renderGroupRules(field, value) {
   const groups = Array.isArray(value) ? value : [];
   const enabled = groups.length > 0;
-  return `<div class="group-rules" data-group-rules>
+  return `<div class="group-rules" data-group-rules data-group-field-key="${field.key}">
     <div class="group-rules-head">
       <label class="switch"><input type="checkbox" data-group-enabled ${enabled ? 'checked' : ''} /><i></i><span>${enabled ? '按群号覆盖' : '未开启，使用全局配置'}</span></label>
       <button type="button" class="link-btn" data-toggle-all-groups="collapse">全部收起</button>
     </div>
-    <p class="group-rule-hint">每个群可以单独设置违禁词、白名单、禁止项与自动管控；没填的项跟随全局。</p>
+    <p class="group-rule-hint">每个群可以单独设置 AI 回复、词库、消息管控、入群审核与黑名单；没填的项跟随全局。</p>
     <div class="group-rules-list" ${enabled ? '' : 'hidden'}>
       ${groups.map((group) => groupCardHtml(field, group, false)).join('')}
       <button type="button" class="link-btn" data-add-group>+ 添加群规则</button>
@@ -1102,7 +1387,7 @@ function renderMainGroup(index) {
     + group.fields.map((field) => {
       const value = mainSchema.values[field.key] ?? field.default;
       let control = '';
-      if (field.key === 'groupRules' && field.itemFields?.length) {
+      if (field.objectList && field.itemFields?.length) {
         control = renderGroupRules(field, value);
       } else if (field.list) {
         control = renderListEditor(field, value);
@@ -1151,7 +1436,7 @@ function renderMainGroup(index) {
     const addGroup = event.target.closest('[data-add-group]');
     if (addGroup) {
       const rules = addGroup.closest('[data-group-rules]');
-      const groupField = group.fields.find((item) => item.key === 'groupRules');
+      const groupField = group.fields.find((item) => item.key === rules?.dataset.groupFieldKey);
       const list = rules?.querySelector('.group-rules-list');
       if (list && groupField) list.insertAdjacentHTML('beforeend', groupCardHtml(groupField, {}, false));
       return;
@@ -1190,7 +1475,7 @@ function renderMainGroup(index) {
       const text = event.target.parentElement?.querySelector('span');
       if (text) text.textContent = event.target.checked ? '按群号覆盖' : '未开启，使用全局配置';
       if (event.target.checked && list && !list.querySelector('[data-group-card]')) {
-        const groupField = group.fields.find((item) => item.key === 'groupRules');
+        const groupField = group.fields.find((item) => item.key === rules?.dataset.groupFieldKey);
         if (groupField) list.insertAdjacentHTML('afterbegin', groupCardHtml(groupField, {}, false));
       }
     }
@@ -1205,7 +1490,7 @@ async function saveMainGroup(group) {
   const values = {};
   const form = $('#mainSchemaForm');
   for (const field of group.fields) {
-    if (field.key === 'groupRules' && field.itemFields?.length) {
+    if (field.objectList && field.itemFields?.length) {
       values[field.key] = collectGroupRules(field, form);
       continue;
     }
