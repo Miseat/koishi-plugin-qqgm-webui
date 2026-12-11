@@ -24,7 +24,7 @@ const GROUP_FUNCTIONS = [
   {
     id: 'moderation',
     title: '消息管控',
-    keys: ['blockCardMessage', 'blockForwardMessage', 'autoDeleteViolation', 'sendViolationNotice', 'autoMuteEnabled', 'autoMuteThreshold', 'autoMuteMinutes', 'autoKickEnabled', 'autoKickThreshold', 'autoViolationWindowMinutes'],
+    keys: ['dryRun', 'aiModerationEnabled', 'aiModerationMode', 'aiModerationMaxMuteMinutes', 'aiModerationAllowKickPropose', 'blockCardMessage', 'blockForwardMessage', 'autoDeleteViolation', 'sendViolationNotice', 'autoMuteEnabled', 'autoMuteThreshold', 'autoMuteMinutes', 'autoKickEnabled', 'autoKickThreshold', 'autoViolationWindowMinutes'],
   },
   {
     id: 'join',
@@ -476,13 +476,50 @@ function renderMonitor(data, days) {
   const recentBody = $('#monitorRecent');
   if (recentBody) {
     recentBody.innerHTML = recent.length ? recent.map((call) => {
-      const source = call.kind === 'private' ? '私聊' : call.kind === 'memory' ? '记忆' : call.kind === 'idle' ? '主动话题' : `群 ${call.group_id || '-'}`;
+      const source = call.kind === 'private' ? '私聊' : call.kind === 'memory' ? '记忆' : call.kind === 'idle' ? '主动话题' : call.kind === 'moderation' ? 'AI管控' : `群 ${call.group_id || '-'}`;
       const status = call.status === 'ok'
         ? '<span class="status ok">成功</span>'
         : `<span class="status fail">${escHtml(ERROR_TEXT[call.error_kind] || call.error_kind || '失败')}</span>`;
       const text = `${source} ${call.model || ''} ${call.status}`;
       return `<tr data-search="${escHtml(text.toLowerCase())}"><td>${new Date(call.started_at).toLocaleTimeString('zh-CN', { hour12: false })}</td><td><code>${escHtml(String(call.trace_id || '').slice(-8))}</code></td><td>${escHtml(source)}</td><td>${escHtml(call.model || '-')}</td><td>${((Number(call.prompt_tokens) || 0) / 1000).toFixed(1)}k / ${call.completion_tokens || 0}</td><td>${fmtDuration(call.model_ms)}</td><td>${status}</td></tr>`;
     }).join('') : '<tr><td colspan="7">暂无数据</td></tr>';
+  }
+
+  const mods = data.moderations || [];
+  const modCount = $('#monitorModCount');
+  if (modCount) modCount.textContent = `${mods.length} 条`;
+  const modBody = $('#monitorModerations');
+  if (modBody) {
+    const ACTION_TEXT = {
+      warn: '警告',
+      delete: '撤回',
+      mute: '禁言',
+      kick: '踢人',
+      propose_kick: '提议踢人',
+      none: '放行',
+    };
+    const STATUS_TEXT = {
+      executed: ['ok', '已执行'],
+      dry_run: ['warn', '演练'],
+      pending_approval: ['warn', '待审批'],
+      approved: ['ok', '已批准'],
+      rejected: ['fail', '已驳回'],
+      expired: ['fail', '已过期'],
+      failed: ['fail', '失败'],
+    };
+    modBody.innerHTML = mods.length ? mods.map((item) => {
+      const time = new Date(item.at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+      const src = `${item.source === 'ai' ? 'AI' : '规则'}${item.dry_run ? '·演练' : ''}`;
+      const actBase = ACTION_TEXT[item.action] || item.action || '-';
+      const actExtra = [
+        item.deleted && item.action !== 'delete' ? '+撤回' : '',
+        item.duration_min ? `${item.duration_min}分钟` : '',
+        item.ticket_id ? `#${item.ticket_id}` : '',
+      ].filter(Boolean).join(' ');
+      const [cls, stLabel] = STATUS_TEXT[item.status] || ['ok', item.status || '-'];
+      const stText = item.approver_id ? `${stLabel}(${item.approver_id})` : stLabel;
+      return `<tr><td>${escHtml(time)}</td><td>${escHtml(item.group_id || '-')}</td><td>${escHtml(item.user_name || item.user_id || '-')}</td><td>${escHtml(src)}</td><td>${escHtml(actExtra ? `${actBase} ${actExtra}` : actBase)}</td><td><span class="status ${cls}">${escHtml(stText)}</span></td><td>${escHtml(item.reason || '-')}</td></tr>`;
+    }).join('') : '<tr><td colspan="7">暂无记录</td></tr>';
   }
 }
 
