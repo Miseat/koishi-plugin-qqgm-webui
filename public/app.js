@@ -1159,7 +1159,16 @@ function renderGroupConfig() {
 function collectGroupFields(fields, root) {
   const values = {};
   for (const field of fields) {
-    if (field.list) {
+    if (field.type === 'union') {
+    const options = (field.options || []).slice();
+    if (current !== '' && !options.includes(String(current))) options.unshift(String(current));
+    return `<label class="group-field"><span>${escHtml(field.label)}</span>
+      <select data-group-field="${field.key}" data-group-kind="string">
+        <option value="">跟随全局</option>
+        ${options.map((opt) => `<option value="${escHtml(opt)}" ${String(current) === String(opt) ? 'selected' : ''}>${escHtml(opt)}</option>`).join('')}
+      </select></label>`;
+  }
+  if (field.list) {
       const list = collectList(root.querySelector(`[data-list-key="${field.key}"]`), field);
       if (list.length) values[field.key] = list;
       continue;
@@ -1261,6 +1270,32 @@ $('#groupAddInput')?.addEventListener('keydown', (event) => {
   if (event.key === 'Enter') addGroupConfigGroup();
 });
 $('#saveGroupConfig')?.addEventListener('click', saveGroupConfig);
+$('#groupConfigBody')?.addEventListener('click', (event) => {
+  const addRow = event.target.closest('[data-add-row]');
+  if (addRow) {
+    const editor = addRow.closest('.list-editor');
+    if (!editor) return;
+    const html = listRowHtml(editor.dataset.listScored === '1');
+    const row = addRow.closest('.list-row');
+    if (row) {
+      row.insertAdjacentHTML('afterend', html);
+      row.nextElementSibling?.querySelector('.list-text')?.focus();
+    } else {
+      const list = editor.querySelector('.list-rows');
+      list?.insertAdjacentHTML('beforeend', html);
+      list?.lastElementChild?.querySelector('.list-text')?.focus();
+    }
+    return;
+  }
+  const removeRow = event.target.closest('[data-remove-row]');
+  if (removeRow) {
+    const editor = removeRow.closest('.list-editor');
+    removeRow.closest('.list-row')?.remove();
+    if (editor && !editor.querySelector('.list-row')) {
+      editor.querySelector('.list-rows').innerHTML = listRowHtml(editor.dataset.listScored === '1');
+    }
+  }
+});
 
 // ---------------------------------------------------------------- 主插件配置
 
@@ -1279,7 +1314,7 @@ function splitScored(raw) {
 function listRowHtml(scored, text = '', score = '') {
   return `<div class="list-row">
     <input class="list-text" value="${escHtml(text)}" placeholder="关键词" />
-    ${scored ? `<input class="list-score" type="number" value="${escHtml(score)}" placeholder="分值" />` : ''}
+    ${scored ? `<input class="list-score" type="number" value="${escHtml(score)}" placeholder="分值(默认40)" />` : ''}
     <button type="button" class="row-btn" data-remove-row title="删除">−</button>
     <button type="button" class="row-btn add" data-add-row title="新增一行">+</button>
   </div>`;
@@ -1319,6 +1354,15 @@ function groupFieldHtml(field, value) {
         <option value="">跟随全局</option>
         <option value="true" ${current === true ? 'selected' : ''}>开启</option>
         <option value="false" ${current === false ? 'selected' : ''}>关闭</option>
+      </select></label>`;
+  }
+  if (field.type === 'union') {
+    const options = (field.options || []).slice();
+    if (current !== '' && !options.includes(String(current))) options.unshift(String(current));
+    return `<label class="group-field"><span>${escHtml(field.label)}</span>
+      <select data-group-field="${field.key}" data-group-kind="string">
+        <option value="">跟随全局</option>
+        ${options.map((opt) => `<option value="${escHtml(opt)}" ${String(current) === String(opt) ? 'selected' : ''}>${escHtml(opt)}</option>`).join('')}
       </select></label>`;
   }
   if (field.list) {
@@ -1531,7 +1575,16 @@ async function saveMainGroup(group) {
       values[field.key] = collectGroupRules(field, form);
       continue;
     }
-    if (field.list) {
+    if (field.type === 'union') {
+    const options = (field.options || []).slice();
+    if (current !== '' && !options.includes(String(current))) options.unshift(String(current));
+    return `<label class="group-field"><span>${escHtml(field.label)}</span>
+      <select data-group-field="${field.key}" data-group-kind="string">
+        <option value="">跟随全局</option>
+        ${options.map((opt) => `<option value="${escHtml(opt)}" ${String(current) === String(opt) ? 'selected' : ''}>${escHtml(opt)}</option>`).join('')}
+      </select></label>`;
+  }
+  if (field.list) {
       values[field.key] = collectList(form.querySelector(`[data-list-key="${field.key}"]`), field);
       continue;
     }
