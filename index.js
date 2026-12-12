@@ -542,7 +542,84 @@ function apply(ctx, config) {
       limit,
     });
     const policies = agent.listPolicyVersions({ scopeKind: 'global', scopeId: '', limit: 15 });
-    json(koa, { ok: true, available: true, backend: resolved.backend, stats, decisions, policies });
+    let reflections = [];
+    try {
+      const db = ctx.root?.get?.('qqgmDb') || ctx.get?.('qqgmDb');
+      if (db?.memory?.listReflections) {
+        reflections = db.memory.listReflections({ groupId: groupId || '', includeInactive: true, limit: 30 });
+      } else if (agent.listReflections) {
+        reflections = agent.listReflections({ groupId: groupId || '', includeInactive: true, limit: 30 });
+      }
+    } catch { reflections = []; }
+    json(koa, { ok: true, available: true, backend: resolved.backend, stats, decisions, policies, reflections });
+  });
+
+  ctx.server.post(`${route}/api/agent/reflections/revoke`, async (koa) => {
+    if (!guard(koa)) return;
+    const body = await readBody(koa);
+    const id = Number(body.id || 0);
+    if (!id) {
+      koa.status = 400;
+      koa.body = { ok: false, error: '缺少反思记忆 ID' };
+      return;
+    }
+    try {
+      const db = ctx.root?.get?.('qqgmDb') || ctx.get?.('qqgmDb');
+      let res = null;
+      if (db?.memory?.rejectReflection) {
+        res = db.memory.rejectReflection(id, { operator: 'webui' });
+      } else {
+        const resolved = getAgentDb();
+        if (resolved?.store?.rejectReflection) {
+          res = resolved.store.rejectReflection(id, { operator: 'webui' });
+        }
+      }
+      if (!res || !res.ok) {
+        koa.status = 404;
+        koa.body = { ok: false, error: res?.error || '未找到该条反思记忆' };
+        return;
+      }
+      json(koa, { ok: true, id, message: '已撤销该条反思记忆，并将禁止同类错误结论再次写入' });
+      broadcastEvent('agent', { event: 'reflection.revoked', id });
+      broadcastEvent('memory', { event: 'reflection.revoked', id });
+    } catch (error) {
+      koa.status = 500;
+      koa.body = { ok: false, error: String(error && error.message || error) };
+    }
+  });
+
+  ctx.server.post(`${route}/api/agent/reflections/restore`, async (koa) => {
+    if (!guard(koa)) return;
+    const body = await readBody(koa);
+    const id = Number(body.id || 0);
+    if (!id) {
+      koa.status = 400;
+      koa.body = { ok: false, error: '缺少反思记忆 ID' };
+      return;
+    }
+    try {
+      const db = ctx.root?.get?.('qqgmDb') || ctx.get?.('qqgmDb');
+      let res = null;
+      if (db?.memory?.restoreReflection) {
+        res = db.memory.restoreReflection(id, { operator: 'webui' });
+      } else {
+        const resolved = getAgentDb();
+        if (resolved?.store?.restoreReflection) {
+          res = resolved.store.restoreReflection(id, { operator: 'webui' });
+        }
+      }
+      if (!res || !res.ok) {
+        koa.status = 404;
+        koa.body = { ok: false, error: res?.error || '未找到该条反思记忆' };
+        return;
+      }
+      json(koa, { ok: true, id, message: '已恢复该条反思记忆生效，并解除防重写限制' });
+      broadcastEvent('agent', { event: 'reflection.restored', id });
+      broadcastEvent('memory', { event: 'reflection.restored', id });
+    } catch (error) {
+      koa.status = 500;
+      koa.body = { ok: false, error: String(error && error.message || error) };
+    }
   });
 
   ctx.server.post(`${route}/api/agent/decisions/rollback`, async (koa) => {
@@ -621,6 +698,34 @@ function apply(ctx, config) {
     }
     json(koa, { ok: true, decision: updated, message: `已确认有效 #${updated.decision_id}` });
     broadcastEvent('agent', { event: 'decision.upheld', decisionId: updated.decision_id });
+  });
+
+  ctx.server.post(`${route}/api/agent/decisions/reopen`, async (koa) => {
+    if (!guard(koa)) return;
+    const body = await readBody(koa);
+    const decisionId = String(body.decisionId || '').trim();
+    const reason = String(body.reason || '').trim() || 'WebUI 恢复待复核（撤回上次复盘状态）';
+    const resolved = getAgentDb();
+    const agent = resolved ? resolved.store : null;
+    if (!agent || !decisionId) {
+      koa.status = 400;
+      koa.body = { ok: false, error: !agent ? '决策存储未就绪' : '缺少 decisionId' };
+      return;
+    }
+    const updated = agent.addOutcome(decisionId, {
+      type: 'reopened',
+      operatorId: 'webui',
+      operatorName: 'WebUI管理员',
+      reason,
+      updateStatus: 'executed',
+    });
+    if (!updated) {
+      koa.status = 404;
+      koa.body = { ok: false, error: `未找到决策 #${decisionId}` };
+      return;
+    }
+    json(koa, { ok: true, decision: updated, message: `已恢复待复核 #${updated.decision_id}` });
+    broadcastEvent('agent', { event: 'decision.reopened', decisionId: updated.decision_id });
   });
 
   ctx.server.post(`${route}/api/agent/decisions/recall`, async (koa) => {

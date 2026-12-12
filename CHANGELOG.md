@@ -1,5 +1,14 @@
 # 更新日志
 
+## 1.2.0-4（实验预发布）
+
+### 新增与修复
+
+- **处置复盘页新增「反思记忆」卡片与双向恢复操作（Issue #9）**：
+  - 新增 `POST /api/agent/reflections/revoke`、`POST /api/agent/reflections/restore` 与 `POST /api/agent/decisions/reopen`；
+  - 反思记忆支持 `撤销 ↔ 恢复` 双向切换（一键撤销并防重写，随时可恢复）；
+  - 处置记录在 `已确认` / `已撤销` 状态提供 **「恢复待复核」** 按钮（时间线追加 `reopened` 审计记录，不抹除历史）。
+
 ## 1.2.0-3（实验预发布）
 
 ### 新增

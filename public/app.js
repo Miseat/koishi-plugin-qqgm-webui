@@ -2553,6 +2553,7 @@ const AGENT_OUTCOME_LABELS = {
   expired: '超时过期',
   reflected: '异步反思',
   appealed: '用户申诉',
+  reopened: '恢复待复核',
 };
 
 function fmtActionLabel(d) {
@@ -2618,6 +2619,7 @@ async function loadAgentDecisions() {
         const srcLabel = AGENT_SOURCE_LABELS[d.source] || d.source;
         const canUndo = d.status !== 'revoked';
         const canUphold = d.status === 'executed';
+        const canReopen = d.status === 'upheld' || d.status === 'revoked';
         const canRecall = Boolean(d.message_id && !d.deleted && d.status !== 'revoked');
         const outcomes = Array.isArray(d.outcomes) ? d.outcomes : [];
         const reflection = outcomes.find((o) => o.type === 'reflected');
@@ -2654,6 +2656,7 @@ async function loadAgentDecisions() {
               ${outcomes.length ? `<button type="button" class="review-toggle" data-toggle-tl="${escHtml(d.decision_id)}">复盘时间线（${outcomes.length}）▾</button>` : '<span></span>'}
               <div class="review-actions">
                 ${canRecall ? `<button class="btn ghost small" data-agent-recall="${escHtml(d.decision_id)}">补撤原消息</button>` : ''}
+                ${canReopen ? `<button class="btn ghost small" data-agent-reopen="${escHtml(d.decision_id)}">恢复待复核</button>` : ''}
                 ${canUphold ? `<button class="btn ghost small" data-agent-uphold="${escHtml(d.decision_id)}">确认有效</button>` : ''}
                 ${canUndo ? `<button class="btn danger-ghost small" data-agent-undo="${escHtml(d.decision_id)}">撤销回滚</button>` : ''}
               </div>
@@ -2678,6 +2681,30 @@ async function loadAgentDecisions() {
               <div class="policy-meta">${escHtml(p.reason || '配置更新')} · ${escHtml(fmtTime(p.created_at))}</div>
             </div>
             ${p.active ? '' : `<button class="btn ghost small" data-policy-rollback="${escHtml(p.version)}">回滚</button>`}
+          </div>
+        `).join('');
+      }
+    }
+
+    const reflEl = $('#agentReflectionList');
+    if (reflEl) {
+      const refls = Array.isArray(data.reflections) ? data.reflections : [];
+      if (!refls.length) {
+        reflEl.innerHTML = '<div class="memory-empty">暂无反思记忆</div>';
+      } else {
+        reflEl.innerHTML = refls.map((r) => `
+          <div class="policy-row" style="${r.active ? '' : 'opacity:0.55'}">
+            <div class="policy-info">
+              <div class="policy-ver">
+                <strong>${escHtml(r.category || '反思')}</strong>
+                ${r.active ? '<span class="r-badge upheld">生效中</span>' : '<span class="r-badge revoked">已撤销</span>'}
+              </div>
+              <div class="policy-meta" style="color:var(--ink);margin-top:2px">${escHtml(r.content || '')}</div>
+              <div class="policy-meta">${r.scope_id ? `群 ${escHtml(r.scope_id)} · ` : ''}${escHtml(fmtTime(r.created_at))}</div>
+            </div>
+            ${r.active
+              ? `<button class="btn ghost small" style="white-space:nowrap;flex-shrink:0" data-reflection-revoke="${escHtml(r.id)}">撤销</button>`
+              : `<button class="btn ghost small" style="white-space:nowrap;flex-shrink:0" data-reflection-restore="${escHtml(r.id)}">恢复</button>`}
           </div>
         `).join('');
       }
@@ -2832,6 +2859,18 @@ $('#agentDecisionList')?.addEventListener('click', async (event) => {
     } catch (error) {
       showToast(`撤回失败：${error.message || error}`);
     }
+    return;
+  }
+  const reopenBtn = event.target.closest('[data-agent-reopen]');
+  if (reopenBtn) {
+    const decisionId = reopenBtn.getAttribute('data-agent-reopen');
+    try {
+      const res = await apiPost('api/agent/decisions/reopen', { decisionId, reason: 'WebUI 恢复待复核' });
+      showToast(res.message || '已恢复待复核');
+      loadAgentDecisions();
+    } catch (error) {
+      showToast(`恢复失败：${error.message || error}`);
+    }
   }
 });
 
@@ -2845,6 +2884,34 @@ $('#agentPolicyList')?.addEventListener('click', async (event) => {
     loadAgentDecisions();
   } catch (error) {
     showToast(`策略回滚失败：${error.message || error}`);
+  }
+});
+
+$('#agentReflectionList')?.addEventListener('click', async (event) => {
+  const revokeBtn = event.target.closest('[data-reflection-revoke]');
+  if (revokeBtn) {
+    const id = Number(revokeBtn.getAttribute('data-reflection-revoke'));
+    if (!id) return;
+    try {
+      const res = await apiPost('api/agent/reflections/revoke', { id });
+      showToast(res.message || '已撤销反思记忆');
+      loadAgentDecisions();
+    } catch (error) {
+      showToast(`撤销失败：${error.message || error}`);
+    }
+    return;
+  }
+  const restoreBtn = event.target.closest('[data-reflection-restore]');
+  if (restoreBtn) {
+    const id = Number(restoreBtn.getAttribute('data-reflection-restore'));
+    if (!id) return;
+    try {
+      const res = await apiPost('api/agent/reflections/restore', { id });
+      showToast(res.message || '已恢复反思记忆');
+      loadAgentDecisions();
+    } catch (error) {
+      showToast(`恢复失败：${error.message || error}`);
+    }
   }
 });
 
