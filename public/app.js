@@ -2,6 +2,7 @@ const titles = {
   overview: '总览',
   plugins: '插件',
   monitor: '监控',
+  agent: '处置复盘',
   memory: '记忆库',
   database: '数据库',
   'group-config': '分群配置',
@@ -38,6 +39,7 @@ const GROUP_FUNCTIONS = [
   },
 ];
 let groupConfig = null;
+const agentState = { days: 7, status: '', groupId: '', undoTargetId: '' };
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -128,6 +130,7 @@ function go(page) {
   if (page === 'memory') initMemoryData();
   if (page === 'database') initDatabaseData();
   if (page === 'monitor') initMonitor();
+  if (page === 'agent') loadAgentDecisions();
   if (page === 'main-schema' && mainSchema) openMainGroup(activeMainGroup || 0);
   if (page === 'group-config') initGroupConfig();
 }
@@ -421,8 +424,12 @@ function renderMonitor(data, days) {
   const calls = data.calls || {};
   const total = Number(calls.calls) || 0;
   const fail = Number(calls.fail) || 0;
-  const tokens = (Number(calls.prompt) || 0) + (Number(calls.completion) || 0);
-  const label = days === 1 ? '今日' : `最近 ${days} 天`;
+  const promptTokens = Number(calls.prompt) || 0;
+  const completionTokens = Number(calls.completion) || 0;
+  const cacheTokens = Number(calls.cache) || 0;
+  const tokens = promptTokens + completionTokens;
+  const activeGroup = String(data.groupId || '').trim();
+  const label = `${days === 1 ? '今日' : `最近 ${days} 天`}${activeGroup ? ` · 群 ${activeGroup}` : ''}`;
   const rangeLabel = $('#monitorRangeLabel');
   if (rangeLabel) rangeLabel.textContent = label;
   const callsEl = $('#monitorCalls');
@@ -436,12 +443,21 @@ function renderMonitor(data, days) {
   if (failEl) failEl.innerHTML = `${fail} <small>次</small>`;
   const failFoot = $('#monitorFailFoot');
   if (failFoot) failFoot.textContent = `解析 ${calls.parse_fail || 0} · 超时 ${calls.timeout || 0} · 其他 ${Math.max(0, fail - (calls.parse_fail || 0) - (calls.timeout || 0))}`;
+
+  const cachePctNum = promptTokens > 0 ? Math.min(100, (cacheTokens / promptTokens) * 100) : 0;
+  const cacheRateEl = $('#monitorCacheRate');
+  if (cacheRateEl) cacheRateEl.innerHTML = `${cachePctNum.toFixed(1)}<small>%</small>`;
+  const cacheFootEl = $('#monitorCacheFoot');
+  if (cacheFootEl) cacheFootEl.textContent = `命中 ${(cacheTokens / 1000).toFixed(1)}k / 输入 ${(promptTokens / 1000).toFixed(1)}k`;
+  const cacheBarEl = $('#monitorCacheBar');
+  if (cacheBarEl) cacheBarEl.style.width = `${cachePctNum.toFixed(1)}%`;
+  const cacheHintEl = $('#monitorCacheHint');
+  if (cacheHintEl) cacheHintEl.textContent = activeGroup ? `群 ${activeGroup}` : '全群均值';
+
   const costEl = $('#monitorCost');
   if (costEl) costEl.textContent = calls.cost ? `¥${Number(calls.cost).toFixed(2)}` : '—';
   const balanceEl = $('#monitorBalance');
   if (balanceEl) {
-    const promptTokens = Number(calls.prompt) || 0;
-    const completionTokens = Number(calls.completion) || 0;
     const tokenText = `入 ${(promptTokens / 1000).toFixed(1)}k / 出 ${(completionTokens / 1000).toFixed(1)}k`;
     const balanceText = data.balance
       ? `余额 ${data.balance.currency === 'CNY' || !data.balance.currency ? '¥' : ''}${Number(data.balance.total || 0).toFixed(2)}`
@@ -450,14 +466,45 @@ function renderMonitor(data, days) {
   }
 
   const groups = data.groups || [];
+  const groupSelect = $('#monitorGroup');
+  if (groupSelect) {
+    const options = ['<option value="">全部群</option>'];
+    const seen = new Set();
+    for (const g of groups) {
+      const gid = String(g.group_id || '').trim();
+      if (!gid || seen.has(gid)) continue;
+      seen.add(gid);
+      options.push(`<option value="${escHtml(gid)}">群 ${escHtml(gid)} (${g.calls}次)</option>`);
+    }
+    if (activeGroup && !seen.has(activeGroup)) {
+      options.push(`<option value="${escHtml(activeGroup)}">群 ${escHtml(activeGroup)}</option>`);
+    }
+    groupSelect.innerHTML = options.join('');
+    groupSelect.value = activeGroup;
+  }
+
   const groupBody = $('#monitorGroups');
   if (groupBody) {
     groupBody.innerHTML = groups.length ? groups.map((group) => {
+      const gid = String(group.group_id || '');
       const groupFail = Number(group.fail) || 0;
       const groupCalls = Number(group.calls) || 0;
       const groupRate = groupCalls ? ((groupFail / groupCalls) * 100).toFixed(1) : '0.0';
-      return `<tr><td>${escHtml(group.group_id)}</td><td>${groupCalls}</td><td>${groupFail}</td><td><span class="status ${groupFail ? 'fail' : 'ok'}">${groupRate}%</span></td><td>${((Number(group.tokens) || 0) / 1000).toFixed(1)}k</td></tr>`;
-    }).join('') : '<tr><td colspan="5">暂无数据</td></tr>';
+      const gPrompt = Number(group.prompt_tokens) || 0;
+      const gCache = Number(group.cache_tokens) || 0;
+      const gCachePct = gPrompt > 0 ? Math.min(100, (gCache / gPrompt) * 100) : 0;
+      const cacheCls = gCachePct >= 40 ? 'ok' : (gCachePct > 0 ? 'warn' : '');
+      const selectedStyle = activeGroup && activeGroup === gid ? ' style="background:rgba(91,141,239,.10);cursor:pointer"' : ' style="cursor:pointer"';
+      return `<tr data-monitor-group="${escHtml(gid)}"${selectedStyle}><td><code>${escHtml(gid)}</code></td><td>${groupCalls}</td><td>${groupFail}</td><td><span class="status ${groupFail ? 'fail' : 'ok'}">${groupRate}%</span></td><td><span class="status ${cacheCls}" title="命中 ${(gCache / 1000).toFixed(1)}k / 输入 ${(gPrompt / 1000).toFixed(1)}k">${gCachePct.toFixed(1)}%</span></td><td>${((Number(group.tokens) || 0) / 1000).toFixed(1)}k</td></tr>`;
+    }).join('') : '<tr><td colspan="6">暂无数据</td></tr>';
+    groupBody.querySelectorAll('tr[data-monitor-group]').forEach((row) => {
+      row.addEventListener('click', () => {
+        const gid = row.getAttribute('data-monitor-group') || '';
+        const next = activeGroup === gid ? '' : gid;
+        if (groupSelect) groupSelect.value = next;
+        initMonitor(days, next);
+      });
+    });
   }
   const groupCount = $('#monitorGroupCount');
   if (groupCount) groupCount.textContent = `${groups.length} 个群`;
@@ -481,7 +528,10 @@ function renderMonitor(data, days) {
         ? '<span class="status ok">成功</span>'
         : `<span class="status fail">${escHtml(ERROR_TEXT[call.error_kind] || call.error_kind || '失败')}</span>`;
       const text = `${source} ${call.model || ''} ${call.status}`;
-      return `<tr data-search="${escHtml(text.toLowerCase())}"><td>${new Date(call.started_at).toLocaleTimeString('zh-CN', { hour12: false })}</td><td><code>${escHtml(String(call.trace_id || '').slice(-8))}</code></td><td>${escHtml(source)}</td><td>${escHtml(call.model || '-')}</td><td>${((Number(call.prompt_tokens) || 0) / 1000).toFixed(1)}k / ${call.completion_tokens || 0}</td><td>${fmtDuration(call.model_ms)}</td><td>${status}</td></tr>`;
+      const pTok = Number(call.prompt_tokens) || 0;
+      const cTok = Number(call.cache_tokens) || 0;
+      const cacheTag = pTok > 0 && cTok > 0 ? ` <small class="muted">(缓存 ${Math.round(Math.min(100, (cTok / pTok) * 100))}%)</small>` : '';
+      return `<tr data-search="${escHtml(text.toLowerCase())}"><td>${new Date(call.started_at).toLocaleTimeString('zh-CN', { hour12: false })}</td><td><code>${escHtml(String(call.trace_id || '').slice(-8))}</code></td><td>${escHtml(source)}</td><td>${escHtml(call.model || '-')}</td><td>${(pTok / 1000).toFixed(1)}k${cacheTag} / ${call.completion_tokens || 0}</td><td>${fmtDuration(call.model_ms)}</td><td>${status}</td></tr>`;
     }).join('') : '<tr><td colspan="7">暂无数据</td></tr>';
   }
 
@@ -523,10 +573,13 @@ function renderMonitor(data, days) {
   }
 }
 
-async function initMonitor(days) {
+async function initMonitor(days, groupId) {
   const range = days || Number($('#monitorRange')?.value) || 1;
+  const gid = groupId !== undefined ? String(groupId || '').trim() : String($('#monitorGroup')?.value || '').trim();
+  const qs = new URLSearchParams({ days: String(range) });
+  if (gid) qs.set('groupId', gid);
   try {
-    const data = await apiGet(`api/monitor?days=${range}`);
+    const data = await apiGet(`api/monitor?${qs.toString()}`);
     if (!data || !data.installed) {
       showToast('安装并启用 qqgm-monitor 后才有数据');
       return;
@@ -538,6 +591,7 @@ async function initMonitor(days) {
 }
 
 $('#monitorRange')?.addEventListener('change', (event) => initMonitor(Number(event.target.value) || 1));
+$('#monitorGroup')?.addEventListener('change', (event) => initMonitor(Number($('#monitorRange')?.value) || 1, event.target.value));
 
 $('#monitorSearch')?.addEventListener('input', (event) => {
   const q = String(event.target.value || '').trim().toLowerCase();
@@ -1159,16 +1213,7 @@ function renderGroupConfig() {
 function collectGroupFields(fields, root) {
   const values = {};
   for (const field of fields) {
-    if (field.type === 'union') {
-    const options = (field.options || []).slice();
-    if (current !== '' && !options.includes(String(current))) options.unshift(String(current));
-    return `<label class="group-field"><span>${escHtml(field.label)}</span>
-      <select data-group-field="${field.key}" data-group-kind="string">
-        <option value="">跟随全局</option>
-        ${options.map((opt) => `<option value="${escHtml(opt)}" ${String(current) === String(opt) ? 'selected' : ''}>${escHtml(opt)}</option>`).join('')}
-      </select></label>`;
-  }
-  if (field.list) {
+    if (field.list) {
       const list = collectList(root.querySelector(`[data-list-key="${field.key}"]`), field);
       if (list.length) values[field.key] = list;
       continue;
@@ -1570,34 +1615,25 @@ function renderMainGroup(index) {
 async function saveMainGroup(group) {
   const values = {};
   const form = $('#mainSchemaForm');
-  for (const field of group.fields) {
-    if (field.objectList && field.itemFields?.length) {
-      values[field.key] = collectGroupRules(field, form);
-      continue;
-    }
-    if (field.type === 'union') {
-    const options = (field.options || []).slice();
-    if (current !== '' && !options.includes(String(current))) options.unshift(String(current));
-    return `<label class="group-field"><span>${escHtml(field.label)}</span>
-      <select data-group-field="${field.key}" data-group-kind="string">
-        <option value="">跟随全局</option>
-        ${options.map((opt) => `<option value="${escHtml(opt)}" ${String(current) === String(opt) ? 'selected' : ''}>${escHtml(opt)}</option>`).join('')}
-      </select></label>`;
-  }
-  if (field.list) {
-      values[field.key] = collectList(form.querySelector(`[data-list-key="${field.key}"]`), field);
-      continue;
-    }
-    const input = $(`[data-key="${field.key}"]`, form);
-    if (!input) continue;
-    if (field.type === 'boolean') values[field.key] = !!input.checked;
-    else if (field.type === 'number') values[field.key] = Number(input.value);
-    else if (field.json) {
-      try { values[field.key] = JSON.parse(input.value); }
-      catch { showToast(`${field.key} 的 JSON 格式不对`); return; }
-    } else values[field.key] = input.value;
-  }
   try {
+    for (const field of group.fields) {
+      if (field.objectList && field.itemFields?.length) {
+        values[field.key] = collectGroupRules(field, form);
+        continue;
+      }
+      if (field.list) {
+        values[field.key] = collectList(form.querySelector(`[data-list-key="${field.key}"]`), field);
+        continue;
+      }
+      const input = $(`[data-key="${field.key}"]`, form);
+      if (!input) continue;
+      if (field.type === 'boolean') values[field.key] = !!input.checked;
+      else if (field.type === 'number') values[field.key] = Number(input.value);
+      else if (field.json) {
+        try { values[field.key] = JSON.parse(input.value); }
+        catch { showToast(`${field.key} 的 JSON 格式不对`); return; }
+      } else values[field.key] = input.value;
+    }
     const data = await apiPost('api/config/main', { values });
     showToast(`已保存 ${data.keys.length} 项，重启 Koishi 后生效`);
   } catch (error) {
@@ -2495,6 +2531,412 @@ $('#refreshOverview')?.addEventListener('click', () => {
   loadTrend(Number($('#trendRange')?.value) || 7);
   showToast('已刷新');
 });
+
+// ---------------------------------------------------------------- 处置复盘（v2.0）
+
+const AGENT_STATUS_LABELS = {
+  executed: '已执行',
+  upheld: '已确认',
+  revoked: '已撤销',
+  rejected: '已驳回',
+  pending_approval: '待审批',
+  dry_run: '演练',
+  expired: '已过期',
+  failed: '失败',
+};
+
+const AGENT_SOURCE_LABELS = { ai: 'AI', rule: '规则', human: '人工' };
+const AGENT_OUTCOME_LABELS = {
+  upheld: '确认有效',
+  revoked: '撤销回滚',
+  rejected: '驳回审批',
+  expired: '超时过期',
+  reflected: '异步反思',
+  appealed: '用户申诉',
+};
+
+function fmtActionLabel(d) {
+  const act = String(d.action || '');
+  if (act === 'mute') return d.duration_min ? `禁言 ${d.duration_min} 分钟` : '禁言';
+  if (act === 'delete') return d.source === 'human' ? '人工撤回' : '撤回消息';
+  if (act === 'warn') return '警告提醒';
+  if (act === 'propose_kick') return '提议踢人';
+  if (act === 'blacklist_add') return '加入黑名单';
+  return act || '处置';
+}
+
+function fmtTime(ts) {
+  if (!ts) return '-';
+  try {
+    return new Date(Number(ts)).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+  } catch {
+    return '-';
+  }
+}
+
+async function loadAgentDecisions() {
+  const listEl = $('#agentDecisionList');
+  const policyEl = $('#agentPolicyList');
+  if (!listEl) return;
+  const qs = new URLSearchParams();
+  qs.set('days', String(agentState.days));
+  if (agentState.groupId) qs.set('groupId', agentState.groupId);
+  if (agentState.status) qs.set('status', agentState.status);
+  qs.set('_t', String(Date.now()));
+  try {
+    const data = await apiGet(`api/agent/decisions?${qs.toString()}`);
+    const badge = $('#agentBackendBadge');
+    if (badge) {
+      badge.textContent = data.backend === 'qqgm-sqlite' ? 'SQLite' : data.backend === 'builtin' ? '内置存储' : '未就绪';
+      badge.classList.toggle('sqlite', data.backend === 'qqgm-sqlite');
+    }
+    if (!data.available) {
+      listEl.innerHTML = `<div class="memory-empty">${escHtml(data.error || '决策存储未就绪')}</div>`;
+      return;
+    }
+    const s = data.stats || {};
+    const revokePct = Number((Number(s.revokeRate || 0) * 100).toFixed(1));
+    if ($('#agentRangeTag')) $('#agentRangeTag').textContent = `近 ${agentState.days} 天`;
+    if ($('#agentTotal')) $('#agentTotal').textContent = String(s.total ?? 0);
+    if ($('#agentTotalFoot')) $('#agentTotalFoot').textContent = `已执行 ${s.executed ?? 0} · 待审批 ${s.pending_approval ?? 0} · 演练 ${s.dry_run ?? 0}`;
+    if ($('#agentUpheld')) $('#agentUpheld').textContent = String(s.upheld ?? 0);
+    if ($('#agentRevoked')) $('#agentRevoked').textContent = String(s.revoked ?? 0);
+    if ($('#agentRevokeRate')) $('#agentRevokeRate').textContent = `${revokePct}%`;
+    if ($('#agentRevokeBar')) $('#agentRevokeBar').style.width = `${Math.min(100, revokePct)}%`;
+    const revokeBadge = $('#agentRevokeBadge');
+    if (revokeBadge) {
+      revokeBadge.classList.toggle('danger', revokePct > 10);
+      revokeBadge.classList.toggle('up', revokePct <= 10 && (s.effectiveTotal || 0) > 0);
+    }
+
+    const decisions = Array.isArray(data.decisions) ? data.decisions : [];
+    if (!decisions.length) {
+      listEl.innerHTML = '<div class="memory-empty">当前筛选条件下暂无处置记录</div>';
+    } else {
+      listEl.innerHTML = decisions.map((d) => {
+        const stLabel = AGENT_STATUS_LABELS[d.status] || d.status;
+        const srcLabel = AGENT_SOURCE_LABELS[d.source] || d.source;
+        const canUndo = d.status !== 'revoked';
+        const canUphold = d.status === 'executed';
+        const canRecall = Boolean(d.message_id && !d.deleted && d.status !== 'revoked');
+        const outcomes = Array.isArray(d.outcomes) ? d.outcomes : [];
+        const reflection = outcomes.find((o) => o.type === 'reflected');
+        const timelineHtml = outcomes.length ? `
+          <div class="review-timeline" hidden data-timeline="${escHtml(d.decision_id)}">
+            ${outcomes.map((o) => `
+              <div class="review-tl-item">
+                <span><b>${escHtml(AGENT_OUTCOME_LABELS[o.type] || o.type)}</b>${escHtml(o.reason || '无备注')}${o.operator_name ? ` · ${escHtml(o.operator_name)}` : ''}</span>
+                <span class="review-tl-time">${escHtml(fmtTime(o.created_at))}</span>
+              </div>
+            `).join('')}
+          </div>` : '';
+        return `
+          <article class="review-row">
+            <div class="review-row-top">
+              <div class="review-tags">
+                <span class="r-badge ${escHtml(d.status)}">${escHtml(stLabel)}</span>
+                <span class="r-action">${escHtml(fmtActionLabel(d))}</span>
+                <span class="r-src">${escHtml(srcLabel)}</span>
+              </div>
+              <div class="review-meta-right">
+                <span class="review-id">#${escHtml(d.decision_id)}</span>
+                <span>${escHtml(fmtTime(d.created_at))}</span>
+              </div>
+            </div>
+            <div class="review-target">
+              <strong>${escHtml(d.user_name || d.user_id || '未知成员')}</strong>
+              <span class="review-group">群 ${escHtml(d.group_id)}</span>
+              <span>${escHtml(d.reason || '无处置说明')}</span>
+            </div>
+            ${d.snippet ? `<div class="review-snippet">${escHtml(d.snippet)}</div>` : ''}
+            ${reflection ? `<div class="review-reflection"><b>反思沉淀：</b>${escHtml(reflection.reason || '')}</div>` : ''}
+            <div class="review-foot">
+              ${outcomes.length ? `<button type="button" class="review-toggle" data-toggle-tl="${escHtml(d.decision_id)}">复盘时间线（${outcomes.length}）▾</button>` : '<span></span>'}
+              <div class="review-actions">
+                ${canRecall ? `<button class="btn ghost small" data-agent-recall="${escHtml(d.decision_id)}">补撤原消息</button>` : ''}
+                ${canUphold ? `<button class="btn ghost small" data-agent-uphold="${escHtml(d.decision_id)}">确认有效</button>` : ''}
+                ${canUndo ? `<button class="btn danger-ghost small" data-agent-undo="${escHtml(d.decision_id)}">撤销回滚</button>` : ''}
+              </div>
+            </div>
+            ${timelineHtml}
+          </article>`;
+      }).join('');
+    }
+
+    const policies = Array.isArray(data.policies) ? data.policies : [];
+    if (policyEl) {
+      if (!policies.length) {
+        policyEl.innerHTML = '<div class="memory-empty">保存一次风控配置后将自动留档</div>';
+      } else {
+        policyEl.innerHTML = policies.map((p) => `
+          <div class="policy-row">
+            <div class="policy-info">
+              <div class="policy-ver">
+                <strong>v${escHtml(p.version)}</strong>
+                ${p.active ? '<span class="r-badge upheld">当前生效</span>' : ''}
+              </div>
+              <div class="policy-meta">${escHtml(p.reason || '配置更新')} · ${escHtml(fmtTime(p.created_at))}</div>
+            </div>
+            ${p.active ? '' : `<button class="btn ghost small" data-policy-rollback="${escHtml(p.version)}">回滚</button>`}
+          </div>
+        `).join('');
+      }
+    }
+  } catch (error) {
+    listEl.innerHTML = `<div class="memory-empty">加载失败：${escHtml(error.message || error)}</div>`;
+  }
+}
+
+function openReviewUndoModal(decisionId) {
+  agentState.undoTargetId = decisionId;
+  const modal = $('#reviewUndoModal');
+  if ($('#reviewUndoTitle')) $('#reviewUndoTitle').textContent = `撤销处置 #${decisionId}`;
+  const input = $('#reviewUndoInput');
+  if (input) input.value = '';
+  if (modal) modal.hidden = false;
+  input?.focus();
+}
+
+function closeReviewUndoModal() {
+  agentState.undoTargetId = '';
+  const modal = $('#reviewUndoModal');
+  if (modal) modal.hidden = true;
+}
+
+$('#refreshAgent')?.addEventListener('click', async () => {
+  await loadAgentDecisions();
+  showToast('已刷新处置复盘');
+});
+
+$('#agentDaysSeg')?.addEventListener('click', (event) => {
+  const btn = event.target.closest('button[data-days]');
+  if (!btn) return;
+  agentState.days = Number(btn.dataset.days) || 7;
+  $$('#agentDaysSeg button').forEach((b) => b.classList.toggle('active', b === btn));
+  loadAgentDecisions();
+});
+
+$('#agentStatusChips')?.addEventListener('click', (event) => {
+  const chip = event.target.closest('button[data-status]');
+  if (!chip) return;
+  agentState.status = chip.dataset.status || '';
+  $$('#agentStatusChips .chip').forEach((c) => c.classList.toggle('active', c === chip));
+  loadAgentDecisions();
+});
+
+let agentGroupTimer = null;
+$('#agentGroupFilter')?.addEventListener('input', (event) => {
+  clearTimeout(agentGroupTimer);
+  agentGroupTimer = setTimeout(() => {
+    agentState.groupId = String(event.target.value || '').trim();
+    loadAgentDecisions();
+  }, 260);
+});
+
+$('#reviewQuickReasons')?.addEventListener('click', (event) => {
+  const chip = event.target.closest('button[data-reason]');
+  if (!chip) return;
+  const input = $('#reviewUndoInput');
+  if (input) input.value = chip.dataset.reason || '';
+});
+
+$('#reviewUndoClose')?.addEventListener('click', closeReviewUndoModal);
+$('#reviewUndoCancel')?.addEventListener('click', closeReviewUndoModal);
+
+function closeReviewRecallModal() {
+  const modal = $('#reviewRecallModal');
+  if (modal) modal.hidden = true;
+}
+
+$('#openManualRecall')?.addEventListener('click', () => {
+  const modal = $('#reviewRecallModal');
+  if ($('#reviewRecallGroup') && !$('#reviewRecallGroup').value && agentState.groupId) {
+    $('#reviewRecallGroup').value = agentState.groupId;
+  }
+  if ($('#reviewRecallMsgId')) $('#reviewRecallMsgId').value = '';
+  if ($('#reviewRecallReason')) $('#reviewRecallReason').value = '';
+  if (modal) modal.hidden = false;
+  $('#reviewRecallGroup')?.focus();
+});
+$('#reviewRecallClose')?.addEventListener('click', closeReviewRecallModal);
+$('#reviewRecallCancel')?.addEventListener('click', closeReviewRecallModal);
+$('#reviewRecallModal')?.addEventListener('click', (event) => {
+  if (event.target.id === 'reviewRecallModal') closeReviewRecallModal();
+});
+$('#reviewRecallConfirm')?.addEventListener('click', async () => {
+  const groupId = ($('#reviewRecallGroup')?.value || '').trim();
+  const messageId = ($('#reviewRecallMsgId')?.value || '').trim();
+  const reason = ($('#reviewRecallReason')?.value || '').trim() || 'WebUI 手动撤回';
+  if (!groupId || !messageId) {
+    showToast('请填写群号和消息 ID');
+    return;
+  }
+  closeReviewRecallModal();
+  try {
+    const res = await apiPost('api/agent/decisions/recall', { groupId, messageId, reason });
+    showToast(res.message || '已撤回');
+    loadAgentDecisions();
+  } catch (error) {
+    showToast(`撤回失败：${error.message || error}`);
+  }
+});
+$('#reviewUndoModal')?.addEventListener('click', (event) => {
+  if (event.target.id === 'reviewUndoModal') closeReviewUndoModal();
+});
+$('#reviewUndoConfirm')?.addEventListener('click', async () => {
+  const decisionId = agentState.undoTargetId;
+  if (!decisionId) return;
+  const reason = ($('#reviewUndoInput')?.value || '').trim() || 'WebUI 撤销回滚';
+  closeReviewUndoModal();
+  try {
+    const res = await apiPost('api/agent/decisions/rollback', { decisionId, reason });
+    showToast(res.message || '已撤销');
+    loadAgentDecisions();
+  } catch (error) {
+    showToast(`撤销失败：${error.message || error}`);
+  }
+});
+
+$('#agentDecisionList')?.addEventListener('click', async (event) => {
+  const toggleBtn = event.target.closest('[data-toggle-tl]');
+  if (toggleBtn) {
+    const id = toggleBtn.getAttribute('data-toggle-tl');
+    const tl = document.querySelector(`[data-timeline="${CSS.escape(id)}"]`);
+    if (tl) tl.hidden = !tl.hidden;
+    return;
+  }
+  const undoBtn = event.target.closest('[data-agent-undo]');
+  if (undoBtn) {
+    openReviewUndoModal(undoBtn.getAttribute('data-agent-undo'));
+    return;
+  }
+  const upholdBtn = event.target.closest('[data-agent-uphold]');
+  if (upholdBtn) {
+    const decisionId = upholdBtn.getAttribute('data-agent-uphold');
+    try {
+      const res = await apiPost('api/agent/decisions/uphold', { decisionId, reason: 'WebUI 人工确认有效' });
+      showToast(res.message || '已确认有效');
+      loadAgentDecisions();
+    } catch (error) {
+      showToast(`操作失败：${error.message || error}`);
+    }
+    return;
+  }
+  const recallBtn = event.target.closest('[data-agent-recall]');
+  if (recallBtn) {
+    const decisionId = recallBtn.getAttribute('data-agent-recall');
+    try {
+      const res = await apiPost('api/agent/decisions/recall', { decisionId, reason: 'WebUI 补撤原消息' });
+      showToast(res.message || '已撤回原消息');
+      loadAgentDecisions();
+    } catch (error) {
+      showToast(`撤回失败：${error.message || error}`);
+    }
+  }
+});
+
+$('#agentPolicyList')?.addEventListener('click', async (event) => {
+  const btn = event.target.closest('[data-policy-rollback]');
+  if (!btn) return;
+  const targetVersion = Number(btn.getAttribute('data-policy-rollback'));
+  try {
+    const res = await apiPost('api/agent/policies/rollback', { targetVersion, reason: 'WebUI 回滚策略' });
+    showToast(res.message || '已回滚策略');
+    loadAgentDecisions();
+  } catch (error) {
+    showToast(`策略回滚失败：${error.message || error}`);
+  }
+});
+
+// ---------------------------------------------------------------- SSE 实时推送与低频兜底
+
+const liveState = { enabled: true, connected: false, source: null, timer: null, debounce: null };
+
+function renderLivePill() {
+  const pill = $('#liveStreamToggle');
+  if (!pill) return;
+  pill.classList.toggle('online', liveState.enabled && liveState.connected);
+  pill.classList.toggle('offline', !liveState.enabled);
+  const b = pill.querySelector('b');
+  if (b) {
+    b.textContent = !liveState.enabled ? '实时已暂停' : (liveState.connected ? '实时推送' : '连接中');
+  }
+}
+
+function isModalOpen() {
+  return Boolean(
+    ($('#reviewUndoModal') && !$('#reviewUndoModal').hidden)
+    || ($('#reviewRecallModal') && !$('#reviewRecallModal').hidden)
+    || ($('#memoryModal') && !$('#memoryModal').hidden),
+  );
+}
+
+function refreshActivePageSilently(topic = 'all') {
+  if (!liveState.enabled || document.hidden || isModalOpen()) return;
+  clearTimeout(liveState.debounce);
+  liveState.debounce = setTimeout(() => {
+    if (!liveState.enabled || document.hidden || isModalOpen()) return;
+    if (document.querySelector('#page-agent.active') && (topic === 'agent' || topic === 'all')) {
+      loadAgentDecisions();
+    } else if (document.querySelector('#page-overview.active') && (topic === 'monitor' || topic === 'all')) {
+      initOverview();
+      loadTrend(Number($('#trendRange')?.value) || 7);
+    } else if (document.querySelector('#page-monitor.active') && (topic === 'monitor' || topic === 'all')) {
+      initMonitor();
+    } else if (document.querySelector('#page-memory.active') && (topic === 'memory' || topic === 'all')) {
+      loadMemory(false);
+    }
+    if (topic === 'all') refreshStatus();
+  }, 350);
+}
+
+function connectLiveStream() {
+  if (!liveState.enabled || typeof EventSource !== 'function') return;
+  try { liveState.source?.close(); } catch { /* ignore */ }
+  const es = new EventSource(apiPath('api/stream'));
+  liveState.source = es;
+  es.addEventListener('connected', () => {
+    liveState.connected = true;
+    renderLivePill();
+  });
+  es.addEventListener('update', (event) => {
+    liveState.connected = true;
+    renderLivePill();
+    let topic = 'all';
+    try { topic = JSON.parse(event.data || '{}').topic || 'all'; } catch { /* ignore */ }
+    refreshActivePageSilently(topic);
+  });
+  es.onerror = () => {
+    liveState.connected = false;
+    renderLivePill();
+  };
+}
+
+$('#liveStreamToggle')?.addEventListener('click', () => {
+  liveState.enabled = !liveState.enabled;
+  if (!liveState.enabled) {
+    try { liveState.source?.close(); } catch { /* ignore */ }
+    liveState.source = null;
+    liveState.connected = false;
+    showToast('已暂停实时推送');
+  } else {
+    connectLiveStream();
+    refreshActivePageSilently('all');
+    showToast('已恢复实时推送');
+  }
+  renderLivePill();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && liveState.enabled) refreshActivePageSilently('all');
+});
+
+setInterval(() => {
+  if (liveState.enabled && !document.hidden) refreshActivePageSilently('all');
+}, 20_000);
+
+renderLivePill();
+connectLiveStream();
 
 // ---------------------------------------------------------------- 启动
 

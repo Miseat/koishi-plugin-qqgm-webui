@@ -31,6 +31,10 @@
           <svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M8 16l3-5 3 2 4-7"/></svg>
           <span>监控</span>
         </button>
+        <button class="nav-item" data-page="agent">
+          <svg viewBox="0 0 24 24"><path d="M12 3v3m0 12v3M4.9 6.3l2.1 2.1m10 10 2.1 2.1M3 12h3m12 0h3M6.3 19.1l2.1-2.1m10-10 2.1-2.1M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z"/></svg>
+          <span>处置复盘</span>
+        </button>
         <button class="nav-item" data-page="memory">
           <svg viewBox="0 0 24 24"><path d="M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 4h8M8 12h8M8 16h5"/></svg>
           <span>记忆库</span>
@@ -72,6 +76,7 @@
           </div>
         </div>
         <div class="top-actions">
+          <button class="pill online" id="liveStreamToggle" title="点击暂停/恢复实时推送"><i></i><b>实时推送</b></button>
           <span class="pill" id="botStatus" title="Bot 连接状态"><i></i><b>检查中</b></span>
           <button class="icon-btn" id="refreshData" title="刷新数据">⟳</button>
         </div>
@@ -273,20 +278,21 @@
 
         <section class="page" id="page-monitor">
           <div class="page-head">
-            <div><h1>监控</h1><p>总失败率与分群失败率；延迟按回复消息拆阶段（处理 E2E，不含拟人延迟）</p></div>
-            <div class="head-actions"><select class="select" id="monitorRange"><option value="1">今日</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="90">最近 90 天</option></select><button class="btn ghost" id="monitorExport7">导出 7 天</button><button class="btn ghost" id="monitorExport30">导出 30 天</button></div>
+            <div><h1>监控</h1><p>调用、失败率、缓存命中率支持按群查看；延迟按回复消息拆阶段（处理 E2E，不含拟人延迟）</p></div>
+            <div class="head-actions"><select class="select" id="monitorGroup"><option value="">全部群</option></select><select class="select" id="monitorRange"><option value="1">今日</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="90">最近 90 天</option></select><button class="btn ghost" id="monitorExport7">导出 7 天</button><button class="btn ghost" id="monitorExport30">导出 30 天</button></div>
           </div>
-          <div class="metrics three">
+          <div class="metrics">
             <article class="metric"><div class="metric-top"><span>调用</span><em class="trend" id="monitorRangeLabel">今日</em></div><div class="metric-value" id="monitorCalls">0</div><div class="metric-foot" id="monitorTokens">Token 0 · 成本未配置</div></article>
             <article class="metric"><div class="metric-top"><span>失败率</span><em class="trend danger" id="monitorFailRate">0%</em></div><div class="metric-value" id="monitorFail">0 <small>次</small></div><div class="metric-foot" id="monitorFailFoot">解析 0 · 超时 0 · 其他 0</div></article>
+            <article class="metric"><div class="metric-top"><span>缓存命中率</span><em class="trend" id="monitorCacheHint">前缀缓存</em></div><div class="metric-value" id="monitorCacheRate">0.0<small>%</small></div><div class="metric-foot" id="monitorCacheFoot">命中 0.0k / 输入 0.0k</div><div class="progress blue"><i id="monitorCacheBar" style="width:0%"></i></div></article>
             <article class="metric"><div class="metric-top"><span>Token 成本</span><em class="trend">自动计价</em></div><div class="metric-value" id="monitorCost">—</div><div class="metric-foot" id="monitorBalance">Token 0 / 余额未知</div></article>
           </div>
           <div class="grid two">
             <article class="card">
-              <div class="card-head"><div><h2>分群失败率</h2><p>延迟不按群拆，失败率按群看</p></div><span class="badge soft" id="monitorGroupCount">0 个群</span></div>
+              <div class="card-head"><div><h2>分群概览</h2><p>点击群号可筛选该群明细与缓存命中率</p></div><span class="badge soft" id="monitorGroupCount">0 个群</span></div>
               <table class="table compact">
-                <thead><tr><th>群</th><th>调用</th><th>失败</th><th>失败率</th><th>Token</th></tr></thead>
-                <tbody id="monitorGroups"><tr><td colspan="5">暂无数据</td></tr></tbody>
+                <thead><tr><th>群</th><th>调用</th><th>失败</th><th>失败率</th><th>缓存命中</th><th>Token</th></tr></thead>
+                <tbody id="monitorGroups"><tr><td colspan="6">暂无数据</td></tr></tbody>
               </table>
             </article>
             <article class="card">
@@ -416,6 +422,81 @@
           <div class="card config-form" id="pluginConfigForm"><div class="schema-loading">选择一个插件</div></div>
         </section>
 
+        <section class="page" id="page-agent">
+          <div class="page-head">
+            <div>
+              <h1>处置复盘 <span class="backend-pill" id="agentBackendBadge">读取中</span></h1>
+              <p>每一次自动与人工处置均可追溯、可回滚，撤销结果异步反思并回灌后续判定</p>
+            </div>
+            <div class="head-actions">
+              <div class="review-seg" id="agentDaysSeg">
+                <button type="button" class="active" data-days="7">近 7 天</button>
+                <button type="button" data-days="30">近 30 天</button>
+              </div>
+              <button class="btn ghost" id="openManualRecall">手动撤回</button>
+              <button class="btn primary" id="refreshAgent">刷新</button>
+            </div>
+          </div>
+
+          <div class="metrics" id="agentMetrics">
+            <article class="metric">
+              <div class="metric-top"><span>处置总数</span><em class="trend" id="agentRangeTag">近 7 天</em></div>
+              <div class="metric-value" id="agentTotal">-</div>
+              <div class="metric-foot" id="agentTotalFoot">读取中…</div>
+            </article>
+            <article class="metric">
+              <div class="metric-top"><span>已确认有效</span><em class="trend up">upheld</em></div>
+              <div class="metric-value" id="agentUpheld">-</div>
+              <div class="metric-foot">作为正样本回灌风险画像</div>
+            </article>
+            <article class="metric">
+              <div class="metric-top"><span>已撤销误判</span><em class="trend">revoked</em></div>
+              <div class="metric-value" id="agentRevoked">-</div>
+              <div class="metric-foot">不计入违规分，触发反思</div>
+            </article>
+            <article class="metric">
+              <div class="metric-top"><span>撤销率</span><em class="trend" id="agentRevokeBadge">目标 ≤10%</em></div>
+              <div class="metric-value" id="agentRevokeRate">-</div>
+              <div class="metric-foot" id="agentRevokeRateFoot">revoked ÷ 有效处置</div>
+              <div class="progress blue"><i id="agentRevokeBar" style="width:0%"></i></div>
+            </article>
+          </div>
+
+          <div class="review-layout">
+            <div class="card review-main">
+              <div class="card-head review-card-head">
+                <div>
+                  <h2>处置记录</h2>
+                  <p>按状态快速筛选；展开可查看撤销与反思时间线</p>
+                </div>
+                <label class="search review-search">
+                  <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+                  <input id="agentGroupFilter" placeholder="按群号筛选" />
+                </label>
+              </div>
+              <div class="review-chips" id="agentStatusChips">
+                <button type="button" class="chip active" data-status="">全部</button>
+                <button type="button" class="chip" data-status="executed">已执行</button>
+                <button type="button" class="chip" data-status="upheld">已确认</button>
+                <button type="button" class="chip" data-status="revoked">已撤销</button>
+                <button type="button" class="chip" data-status="pending_approval">待审批</button>
+                <button type="button" class="chip" data-status="dry_run">演练</button>
+              </div>
+              <div id="agentDecisionList" class="review-list"><div class="memory-empty">读取中…</div></div>
+            </div>
+
+            <aside class="card review-side">
+              <div class="card-head">
+                <div>
+                  <h2>策略版本</h2>
+                  <p>每次保存风控配置自动留档，支持一键回退</p>
+                </div>
+              </div>
+              <div id="agentPolicyList" class="policy-list"><div class="memory-empty">暂无策略快照</div></div>
+            </aside>
+          </div>
+        </section>
+
         <section class="page" id="page-logs">
           <div class="page-head"><div><h1>日志</h1><p>进程内实时日志；默认保留最近 2000 行，可按级别和关键词过滤</p></div>
             <div class="head-actions">
@@ -447,6 +528,56 @@
       <div class="modal-head"><div><h3 id="memoryModalTitle">记忆</h3><p id="memoryModalMeta"></p></div><button class="icon-btn" id="memoryModalClose">✕</button></div>
       <div class="modal-body" id="memoryModalContent"></div>
       <div class="modal-foot"><span id="memoryModalSource"></span><button class="btn ghost" id="memoryModalClose2">关闭</button></div>
+    </div>
+  </div>
+  <div class="modal" id="reviewUndoModal" hidden>
+    <div class="modal-card review-modal-card">
+      <div class="modal-head">
+        <div>
+          <h3 id="reviewUndoTitle">撤销处置</h3>
+          <p id="reviewUndoMeta">将自动执行可逆回滚并触发异步误判反思</p>
+        </div>
+        <button class="icon-btn" id="reviewUndoClose" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body review-modal-body">
+        <div class="review-quick-reasons" id="reviewQuickReasons">
+          <button type="button" class="chip" data-reason="老友开玩笑，非真实违规">老友开玩笑</button>
+          <button type="button" class="chip" data-reason="群内黑话或玩梗，误判">群内黑话误判</button>
+          <button type="button" class="chip" data-reason="正常讨论或正当通知">正当讨论/通知</button>
+          <button type="button" class="chip" data-reason="处罚力度过重">处罚过重</button>
+        </div>
+        <textarea id="reviewUndoInput" class="review-textarea" rows="3" placeholder="填写撤销原因（有助于 AI 反思防误伤，可留空）"></textarea>
+      </div>
+      <div class="modal-foot">
+        <span class="review-modal-hint">原决策记录永久保留，仅追加 revoked 结果</span>
+        <div class="head-actions">
+          <button class="btn ghost" id="reviewUndoCancel">取消</button>
+          <button class="btn danger" id="reviewUndoConfirm">确认撤销</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="modal" id="reviewRecallModal" hidden>
+    <div class="modal-card review-modal-card">
+      <div class="modal-head">
+        <div>
+          <h3>手动撤回群消息</h3>
+          <p>直接按群号与消息 ID 撤回，并记入人工复盘样本</p>
+        </div>
+        <button class="icon-btn" id="reviewRecallClose" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body review-modal-body">
+        <input id="reviewRecallGroup" class="review-textarea" placeholder="群号（例如 869328396）" />
+        <input id="reviewRecallMsgId" class="review-textarea" placeholder="消息 ID（例如 987361503）" />
+        <input id="reviewRecallReason" class="review-textarea" placeholder="撤回理由（可选，默认：WebUI 手动撤回）" />
+      </div>
+      <div class="modal-foot">
+        <span class="review-modal-hint">需要 Bot 在该群具备管理员/群主权限</span>
+        <div class="head-actions">
+          <button class="btn ghost" id="reviewRecallCancel">取消</button>
+          <button class="btn primary" id="reviewRecallConfirm">执行撤回</button>
+        </div>
+      </div>
     </div>
   </div>
   <script src="./app.js"></script>
