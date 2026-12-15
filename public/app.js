@@ -2671,7 +2671,28 @@ async function loadAgentDecisions() {
       if (!policies.length) {
         policyEl.innerHTML = '<div class="memory-empty">保存一次风控配置后将自动留档</div>';
       } else {
-        policyEl.innerHTML = policies.map((p) => `
+        policyEl.innerHTML = policies.map((p) => {
+          const prevList = Array.isArray(p.diffPrev) ? p.diffPrev : null;
+          const activeList = Array.isArray(p.diffActive) ? p.diffActive : [];
+          let diffPrevHtml = '';
+          if (prevList === null) {
+            diffPrevHtml = '<div class="policy-diff-empty">初始基线快照</div>';
+          } else if (!prevList.length) {
+            diffPrevHtml = '<div class="policy-diff-empty">较上一版无风控参数变化</div>';
+          } else {
+            const shown = prevList.slice(0, 4).map((d) => `<span class="policy-diff-chip">${escHtml(d.summary)}</span>`).join('');
+            const more = prevList.length > 4 ? `<span class="policy-diff-more">+${prevList.length - 4} 项</span>` : '';
+            diffPrevHtml = `<div class="policy-diff-chips">${shown}${more}</div>`;
+          }
+          const comparePanelId = `policy-cmp-${p.version}`;
+          const compareHtml = !p.active
+            ? `<div class="policy-compare-panel" id="${escHtml(comparePanelId)}" hidden>${
+              activeList.length
+                ? `<div class="policy-compare-title">回滚到此版本将产生以下变更：</div>${activeList.map((d) => `<div class="policy-compare-item">• ${escHtml(d.summary)}</div>`).join('')}`
+                : '<div class="policy-compare-title">与当前生效版本的风控参数一致</div>'
+            }</div>`
+            : '';
+          return `
           <div class="policy-row">
             <div class="policy-info">
               <div class="policy-ver">
@@ -2679,10 +2700,15 @@ async function loadAgentDecisions() {
                 ${p.active ? '<span class="r-badge upheld">当前生效</span>' : ''}
               </div>
               <div class="policy-meta">${escHtml(p.reason || '配置更新')} · ${escHtml(fmtTime(p.created_at))}</div>
+              ${diffPrevHtml}
+              ${compareHtml}
             </div>
-            ${p.active ? '' : `<button class="btn ghost small" data-policy-rollback="${escHtml(p.version)}">回滚</button>`}
-          </div>
-        `).join('');
+            <div class="policy-actions">
+              ${p.active ? '' : `<button class="btn ghost small" data-policy-compare="${escHtml(comparePanelId)}">对比当前</button>`}
+              ${p.active ? '' : `<button class="btn ghost small" data-policy-rollback="${escHtml(p.version)}">回滚</button>`}
+            </div>
+          </div>`;
+        }).join('');
       }
     }
 
@@ -2875,6 +2901,17 @@ $('#agentDecisionList')?.addEventListener('click', async (event) => {
 });
 
 $('#agentPolicyList')?.addEventListener('click', async (event) => {
+  const cmpBtn = event.target.closest('[data-policy-compare]');
+  if (cmpBtn) {
+    const panelId = cmpBtn.getAttribute('data-policy-compare');
+    const panel = panelId ? document.getElementById(panelId) : null;
+    if (panel) {
+      const opening = panel.hidden;
+      panel.hidden = !opening;
+      cmpBtn.textContent = opening ? '收起对比' : '对比当前';
+    }
+    return;
+  }
   const btn = event.target.closest('[data-policy-rollback]');
   if (!btn) return;
   const targetVersion = Number(btn.getAttribute('data-policy-rollback'));

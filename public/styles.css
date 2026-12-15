@@ -505,11 +505,20 @@ code { background: #f2f5f9; color: #55657d; border-radius: 4px; padding: 1px 4px
 .review-tl-item b { color: #24344c; font-weight: 600; margin-right: 6px; }
 .review-tl-time { color: #95a3b6; font-size: 10.5px; white-space: nowrap; }
 .policy-list { display: flex; flex-direction: column; }
-.policy-row { padding: 12px 2px; border-bottom: 1px solid #eef2f7; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.policy-row { padding: 12px 2px; border-bottom: 1px solid #eef2f7; display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .policy-row:last-child { border-bottom: 0; padding-bottom: 2px; }
-.policy-info { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.policy-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .policy-ver { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .policy-meta { font-size: 11px; color: var(--muted); line-height: 1.45; }
+.policy-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.policy-diff-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.policy-diff-chip { font-size: 11px; color: #365075; background: #f2f6fc; border: 1px solid #dde7f6; border-radius: 6px; padding: 2px 7px; line-height: 1.4; }
+.policy-diff-more { font-size: 11px; color: var(--muted); padding: 2px 4px; }
+.policy-diff-empty { font-size: 11px; color: #96a4b8; }
+.policy-compare-panel { margin-top: 4px; padding: 8px 10px; background: #f8fafd; border: 1px solid #e4ecf7; border-radius: 8px; display: flex; flex-direction: column; gap: 3px; }
+.policy-compare-panel[hidden] { display: none; }
+.policy-compare-title { font-size: 11px; font-weight: 600; color: #3b4c63; }
+.policy-compare-item { font-size: 11.5px; color: #4e6078; line-height: 1.45; }
 .review-modal-card { width: min(480px, 92vw); }
 .review-modal-body { white-space: normal; display: flex; flex-direction: column; gap: 12px; padding: 14px 0; }
 .review-quick-reasons { display: flex; flex-wrap: wrap; gap: 6px; }

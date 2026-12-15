@@ -1,5 +1,15 @@
 # 更新日志
 
+## 1.2.0-5（实验预发布）
+
+### 新增与修复（refs #17）
+
+- **策略版本差异展示、无变化去重与安全回滚（`lib/policy-diff.js`、`index.js`、`public/app.js`、`public/styles.css`）**：
+  - 补齐全局与分群风控快照字段（修正 `bannedWordScoreThreshold` 字段名并兼容旧快照 `bannedWordThreshold`，补齐违禁词/强关键词/白名单/自动禁言踢人/AI 管控等完整风控项）；
+  - 保存主插件配置时仅在风控参数相对当前生效版真正变化时才生成新版本，自动把差异摘要写入版本原因，不再因修改 AI 聊天配置而空刷版本号；
+  - `GET /api/agent/decisions` 返回 `diffPrev`（较上一版差异）与 `diffActive`（较当前生效版差异），策略版本卡片直接展示中文变更标签，历史版本支持展开 **「对比当前」** 预览回滚影响；
+  - 策略回滚采用风控字段安全合并（`mergeRollbackToMainValues`），仅恢复风控参数，绝不覆盖 `groupRules` 中的 AI 聊天/冷却/预算等非风控配置。
+
 ## 1.2.0-4（实验预发布）
 
 ### 新增与修复

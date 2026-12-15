@@ -18,6 +18,13 @@ const { readPluginConfig, writePluginConfig } = require('./lib/plugin-config');
 const { botStatus } = require('./lib/bot');
 const { createLogBuffer } = require('./lib/logbuf');
 const { createRegistry, publicPage } = require('./lib/sdk');
+const {
+  extractPolicySnapshot,
+  diffPolicyParams,
+  summarizePolicyDiff,
+  enrichPoliciesWithDiff,
+  mergeRollbackToMainValues,
+} = require('./lib/policy-diff');
 const run = promisify(execFile);
 
 const PKG = require('./package.json');
@@ -481,28 +488,37 @@ function apply(ctx, config) {
     const body = await readBody(koa);
     try {
       const result = writeMainValues(ctx, body.values || {});
+      let policySaved = false;
       try {
         const db = ctx.root?.get?.('qqgmDb') || ctx.get?.('qqgmDb');
         const sdk = ctx.root?.get?.('qqgmSdk') || null;
         const agentStore = db?.agent || sdk?.agentStore || null;
         if (agentStore?.savePolicyVersion) {
-          const snapshot = {};
-          for (const key of ['enableAiModeration', 'aiModerationMode', 'aiModerationMaxMuteMinutes', 'aiModerationAllowKickPropose', 'dryRun', 'bannedWordThreshold', 'groupRules']) {
-            if (body.values && key in body.values) snapshot[key] = body.values[key];
-          }
-          if (Object.keys(snapshot).length) {
+          const fullValues = readMainConfig(ctx).values || body.values || {};
+          const snapshot = extractPolicySnapshot(fullValues);
+          const existing = agentStore.listPolicyVersions
+            ? agentStore.listPolicyVersions({ scopeKind: 'global', scopeId: '', limit: 15 })
+            : [];
+          const activePolicy = (existing || []).find((p) => p && p.active) || (existing || [])[0] || null;
+          const diffs = activePolicy ? diffPolicyParams(activePolicy.params, snapshot) : null;
+          // 仅在首次留档或风控字段确实发生变化时才写入新版本，避免修改 AI 聊天配置时刷出重复空版本
+          if (Object.keys(snapshot).length && (!activePolicy || (diffs && diffs.length > 0))) {
+            const autoReason = diffs && diffs.length
+              ? summarizePolicyDiff(diffs, 3)
+              : 'WebUI 初始风控基线';
             agentStore.savePolicyVersion({
               scopeKind: 'global',
               scopeId: '',
               params: snapshot,
-              reason: String(body.reason || 'WebUI 保存主插件配置'),
+              reason: String(body.reason || '').trim() || autoReason,
               createdBy: 'webui',
             });
+            policySaved = true;
           }
         }
       } catch { /* 策略快照失败不影响主配置保存 */ }
-      json(koa, { ok: true, ...result, restartRequired: true });
-      broadcastEvent('agent', { event: 'policy.saved' });
+      json(koa, { ok: true, ...result, policySaved, restartRequired: true });
+      if (policySaved) broadcastEvent('agent', { event: 'policy.saved' });
     } catch (error) {
       koa.status = 400;
       koa.body = { ok: false, error: String(error && error.message || error) };
@@ -541,7 +557,9 @@ function apply(ctx, config) {
       source: source || undefined,
       limit,
     });
-    const policies = agent.listPolicyVersions({ scopeKind: 'global', scopeId: '', limit: 15 });
+    const policies = enrichPoliciesWithDiff(
+      agent.listPolicyVersions({ scopeKind: 'global', scopeId: '', limit: 15 }),
+    );
     let reflections = [];
     try {
       const db = ctx.root?.get?.('qqgmDb') || ctx.get?.('qqgmDb');
@@ -792,7 +810,9 @@ function apply(ctx, config) {
     let configApplied = false;
     try {
       if (rolled.params && Object.keys(rolled.params).length) {
-        writeMainValues(ctx, rolled.params);
+        const currentValues = readMainConfig(ctx).values || {};
+        const merged = mergeRollbackToMainValues(currentValues, rolled.params);
+        writeMainValues(ctx, merged);
         configApplied = true;
       }
     } catch { /* ignore */ }
