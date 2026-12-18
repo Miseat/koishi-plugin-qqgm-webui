@@ -18,6 +18,13 @@ const { readPluginConfig, writePluginConfig } = require('./lib/plugin-config');
 const { botStatus } = require('./lib/bot');
 const { createLogBuffer } = require('./lib/logbuf');
 const { createRegistry, publicPage } = require('./lib/sdk');
+const {
+  extractPolicySnapshot,
+  diffPolicyParams,
+  summarizePolicyDiff,
+  enrichPoliciesWithDiff,
+  mergeRollbackToMainValues,
+} = require('./lib/policy-diff');
 const run = promisify(execFile);
 
 const PKG = require('./package.json');
@@ -229,6 +236,88 @@ function apply(ctx, config) {
   ctx.server.get(`${route}/styles.css`, (koa) => sendFile(koa, 'styles.css', false));
   ctx.server.get(`${route}/app.js`, (koa) => sendFile(koa, 'app.js', false));
 
+  // ---------------------------------------------------------------- SSE 实时事件流
+
+  const sseClients = new Set();
+  const broadcastEvent = (topic, detail = {}) => {
+    if (!sseClients.size) return;
+    const payload = `event: update\ndata: ${JSON.stringify({ topic, at: Date.now(), ...detail })}\n\n`;
+    for (const res of [...sseClients]) {
+      try {
+        if (res.writableEnded || res.destroyed) {
+          sseClients.delete(res);
+          continue;
+        }
+        res.write(payload);
+      } catch {
+        sseClients.delete(res);
+      }
+    }
+  };
+
+  const sdkEventUnsubs = [];
+  const bindSdkEvents = () => {
+    if (sdkEventUnsubs.length) return;
+    try {
+      const sdk = ctx.root?.get?.('qqgmSdk') || null;
+      if (!sdk?.events?.on) return;
+      const map = [
+        ['ai.request.end', 'monitor'],
+        ['ai.reply.sent', 'monitor'],
+        ['moderation.action', 'agent'],
+        ['moderation.approval', 'agent'],
+        ['agent.updated', 'agent'],
+        ['memory.updated', 'memory'],
+      ];
+      for (const [ev, topic] of map) {
+        const off = sdk.events.on(ev, (p) => broadcastEvent(topic, { event: ev, groupId: p?.groupId || '' }));
+        if (typeof off === 'function') sdkEventUnsubs.push(off);
+      }
+    } catch { /* ignore */ }
+  };
+  bindSdkEvents();
+  const sseHeartbeat = setInterval(() => {
+    bindSdkEvents();
+    if (!sseClients.size) return;
+    for (const res of [...sseClients]) {
+      try {
+        if (res.writableEnded || res.destroyed) { sseClients.delete(res); continue; }
+        res.write(': ping\n\n');
+      } catch {
+        sseClients.delete(res);
+      }
+    }
+  }, 25_000);
+  if (sseHeartbeat.unref) sseHeartbeat.unref();
+  if (typeof ctx.on === 'function') {
+    ctx.on('dispose', () => {
+      clearInterval(sseHeartbeat);
+      for (const off of sdkEventUnsubs) { try { off(); } catch { /* ignore */ } }
+      sdkEventUnsubs.length = 0;
+      for (const res of [...sseClients]) { try { res.end(); } catch { /* ignore */ } }
+      sseClients.clear();
+    });
+  }
+
+  ctx.server.get(`${route}/api/stream`, (koa) => {
+    if (!guard(koa)) return;
+    bindSdkEvents();
+    koa.respond = false;
+    const res = koa.res;
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, at: Date.now() })}\n\n`);
+    sseClients.add(res);
+    const cleanup = () => sseClients.delete(res);
+    koa.req.on('close', cleanup);
+    koa.req.on('aborted', cleanup);
+    res.on('error', cleanup);
+  });
+
   ctx.server.get(`${route}/api/health`, (koa) => json(koa, {
     ok: true,
     name,
@@ -340,7 +429,7 @@ function apply(ctx, config) {
 
   ctx.server.get(`${route}/api/monitor`, (koa) => json(
     koa,
-    monitor(ctx, { days: Number(koa.query.days) || 1 }),
+    monitor(ctx, { days: Number(koa.query.days) || 1, groupId: String(koa.query.groupId || '').trim() }),
   ));
 
   ctx.server.get(`${route}/api/monitor/export`, (koa) => {
@@ -378,7 +467,7 @@ function apply(ctx, config) {
   }
 
   ctx.server.get(`${route}/api/config/main`, (koa) => {
-    const schema = mainGroups();
+    const schema = mainGroups(ctx);
     const cfg = readMainConfig(ctx);
     json(koa, {
       available: schema.length > 0,
@@ -399,11 +488,341 @@ function apply(ctx, config) {
     const body = await readBody(koa);
     try {
       const result = writeMainValues(ctx, body.values || {});
-      json(koa, { ok: true, ...result, restartRequired: true });
+      let policySaved = false;
+      try {
+        const db = ctx.root?.get?.('qqgmDb') || ctx.get?.('qqgmDb');
+        const sdk = ctx.root?.get?.('qqgmSdk') || null;
+        const agentStore = db?.agent || sdk?.agentStore || null;
+        if (agentStore?.savePolicyVersion) {
+          const fullValues = readMainConfig(ctx).values || body.values || {};
+          const snapshot = extractPolicySnapshot(fullValues);
+          const existing = agentStore.listPolicyVersions
+            ? agentStore.listPolicyVersions({ scopeKind: 'global', scopeId: '', limit: 15 })
+            : [];
+          const activePolicy = (existing || []).find((p) => p && p.active) || (existing || [])[0] || null;
+          const diffs = activePolicy ? diffPolicyParams(activePolicy.params, snapshot) : null;
+          // 仅在首次留档或风控字段确实发生变化时才写入新版本，避免修改 AI 聊天配置时刷出重复空版本
+          if (Object.keys(snapshot).length && (!activePolicy || (diffs && diffs.length > 0))) {
+            const autoReason = diffs && diffs.length
+              ? summarizePolicyDiff(diffs, 3)
+              : 'WebUI 初始风控基线';
+            agentStore.savePolicyVersion({
+              scopeKind: 'global',
+              scopeId: '',
+              params: snapshot,
+              reason: String(body.reason || '').trim() || autoReason,
+              createdBy: 'webui',
+            });
+            policySaved = true;
+          }
+        }
+      } catch { /* 策略快照失败不影响主配置保存 */ }
+      json(koa, { ok: true, ...result, policySaved, restartRequired: true });
+      if (policySaved) broadcastEvent('agent', { event: 'policy.saved' });
     } catch (error) {
       koa.status = 400;
       koa.body = { ok: false, error: String(error && error.message || error) };
     }
+  });
+
+  // ---------------------------------------------------------------- Agent 决策闭环与回滚（2.0.0-1）
+
+  const getAgentDb = () => {
+    try {
+      const db = ctx.root?.get?.('qqgmDb') || ctx.get?.('qqgmDb');
+      if (db && db.agent) return { store: db.agent, backend: 'qqgm-sqlite' };
+      const sdk = ctx.root?.get?.('qqgmSdk') || null;
+      if (sdk && sdk.agentStore) return { store: sdk.agentStore, backend: 'builtin' };
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
+  ctx.server.get(`${route}/api/agent/decisions`, (koa) => {
+    const resolved = getAgentDb();
+    if (!resolved) {
+      json(koa, { ok: true, available: false, backend: 'none', error: '主插件与 qqgm-sqlite 均未就绪', stats: null, decisions: [], policies: [] });
+      return;
+    }
+    const agent = resolved.store;
+    const groupId = String(koa.query.groupId || '').trim();
+    const status = String(koa.query.status || '').trim();
+    const source = String(koa.query.source || '').trim();
+    const limit = Math.max(1, Math.min(200, Number(koa.query.limit) || 60));
+    const stats = agent.stats({ groupId: groupId || undefined, days: Number(koa.query.days) || 30 });
+    const decisions = agent.listDecisions({
+      groupId: groupId || undefined,
+      status: status || undefined,
+      source: source || undefined,
+      limit,
+    });
+    const policies = enrichPoliciesWithDiff(
+      agent.listPolicyVersions({ scopeKind: 'global', scopeId: '', limit: 15 }),
+    );
+    let reflections = [];
+    try {
+      const db = ctx.root?.get?.('qqgmDb') || ctx.get?.('qqgmDb');
+      if (db?.memory?.listReflections) {
+        reflections = db.memory.listReflections({ groupId: groupId || '', includeInactive: true, limit: 30 });
+      } else if (agent.listReflections) {
+        reflections = agent.listReflections({ groupId: groupId || '', includeInactive: true, limit: 30 });
+      }
+    } catch { reflections = []; }
+    json(koa, { ok: true, available: true, backend: resolved.backend, stats, decisions, policies, reflections });
+  });
+
+  ctx.server.post(`${route}/api/agent/reflections/revoke`, async (koa) => {
+    if (!guard(koa)) return;
+    const body = await readBody(koa);
+    const id = Number(body.id || 0);
+    if (!id) {
+      koa.status = 400;
+      koa.body = { ok: false, error: '缺少反思记忆 ID' };
+      return;
+    }
+    try {
+      const db = ctx.root?.get?.('qqgmDb') || ctx.get?.('qqgmDb');
+      let res = null;
+      if (db?.memory?.rejectReflection) {
+        res = db.memory.rejectReflection(id, { operator: 'webui' });
+      } else {
+        const resolved = getAgentDb();
+        if (resolved?.store?.rejectReflection) {
+          res = resolved.store.rejectReflection(id, { operator: 'webui' });
+        }
+      }
+      if (!res || !res.ok) {
+        koa.status = 404;
+        koa.body = { ok: false, error: res?.error || '未找到该条反思记忆' };
+        return;
+      }
+      json(koa, { ok: true, id, message: '已撤销该条反思记忆，并将禁止同类错误结论再次写入' });
+      broadcastEvent('agent', { event: 'reflection.revoked', id });
+      broadcastEvent('memory', { event: 'reflection.revoked', id });
+    } catch (error) {
+      koa.status = 500;
+      koa.body = { ok: false, error: String(error && error.message || error) };
+    }
+  });
+
+  ctx.server.post(`${route}/api/agent/reflections/restore`, async (koa) => {
+    if (!guard(koa)) return;
+    const body = await readBody(koa);
+    const id = Number(body.id || 0);
+    if (!id) {
+      koa.status = 400;
+      koa.body = { ok: false, error: '缺少反思记忆 ID' };
+      return;
+    }
+    try {
+      const db = ctx.root?.get?.('qqgmDb') || ctx.get?.('qqgmDb');
+      let res = null;
+      if (db?.memory?.restoreReflection) {
+        res = db.memory.restoreReflection(id, { operator: 'webui' });
+      } else {
+        const resolved = getAgentDb();
+        if (resolved?.store?.restoreReflection) {
+          res = resolved.store.restoreReflection(id, { operator: 'webui' });
+        }
+      }
+      if (!res || !res.ok) {
+        koa.status = 404;
+        koa.body = { ok: false, error: res?.error || '未找到该条反思记忆' };
+        return;
+      }
+      json(koa, { ok: true, id, message: '已恢复该条反思记忆生效，并解除防重写限制' });
+      broadcastEvent('agent', { event: 'reflection.restored', id });
+      broadcastEvent('memory', { event: 'reflection.restored', id });
+    } catch (error) {
+      koa.status = 500;
+      koa.body = { ok: false, error: String(error && error.message || error) };
+    }
+  });
+
+  ctx.server.post(`${route}/api/agent/decisions/rollback`, async (koa) => {
+    if (!guard(koa)) return;
+    const body = await readBody(koa);
+    const decisionId = String(body.decisionId || '').trim();
+    const reason = String(body.reason || '').trim() || 'WebUI 一键撤销';
+    if (!decisionId) {
+      koa.status = 400;
+      koa.body = { ok: false, error: '缺少 decisionId' };
+      return;
+    }
+    const sdk = ctx.root?.get?.('qqgmSdk') || null;
+    if (sdk && typeof sdk.rollbackDecision === 'function') {
+      try {
+        const result = await sdk.rollbackDecision(decisionId, {
+          operatorId: 'webui',
+          operatorName: 'WebUI管理员',
+          reason,
+        });
+        json(koa, result, result.ok ? 200 : 400);
+        if (result.ok) broadcastEvent('agent', { event: 'decision.rollback', decisionId });
+        return;
+      } catch (error) {
+        koa.status = 500;
+        koa.body = { ok: false, error: String(error && error.message || error) };
+        return;
+      }
+    }
+    const resolved = getAgentDb();
+    const agent = resolved ? resolved.store : null;
+    if (!agent) {
+      koa.status = 400;
+      koa.body = { ok: false, error: '决策存储未就绪' };
+      return;
+    }
+    const updated = agent.addOutcome(decisionId, {
+      type: 'revoked',
+      operatorId: 'webui',
+      operatorName: 'WebUI管理员',
+      reason,
+      updateStatus: 'revoked',
+    });
+    if (!updated) {
+      koa.status = 404;
+      koa.body = { ok: false, error: `未找到决策 #${decisionId}` };
+      return;
+    }
+    json(koa, { ok: true, decision: updated, message: `已标记撤销 #${updated.decision_id}` });
+    broadcastEvent('agent', { event: 'decision.rollback', decisionId: updated.decision_id });
+  });
+
+  ctx.server.post(`${route}/api/agent/decisions/uphold`, async (koa) => {
+    if (!guard(koa)) return;
+    const body = await readBody(koa);
+    const decisionId = String(body.decisionId || '').trim();
+    const reason = String(body.reason || '').trim() || 'WebUI 人工确认有效';
+    const resolved = getAgentDb();
+    const agent = resolved ? resolved.store : null;
+    if (!agent || !decisionId) {
+      koa.status = 400;
+      koa.body = { ok: false, error: !agent ? '决策存储未就绪' : '缺少 decisionId' };
+      return;
+    }
+    const updated = agent.addOutcome(decisionId, {
+      type: 'upheld',
+      operatorId: 'webui',
+      operatorName: 'WebUI管理员',
+      reason,
+      updateStatus: 'upheld',
+    });
+    if (!updated) {
+      koa.status = 404;
+      koa.body = { ok: false, error: `未找到决策 #${decisionId}` };
+      return;
+    }
+    json(koa, { ok: true, decision: updated, message: `已确认有效 #${updated.decision_id}` });
+    broadcastEvent('agent', { event: 'decision.upheld', decisionId: updated.decision_id });
+  });
+
+  ctx.server.post(`${route}/api/agent/decisions/reopen`, async (koa) => {
+    if (!guard(koa)) return;
+    const body = await readBody(koa);
+    const decisionId = String(body.decisionId || '').trim();
+    const reason = String(body.reason || '').trim() || 'WebUI 恢复待复核（撤回上次复盘状态）';
+    const resolved = getAgentDb();
+    const agent = resolved ? resolved.store : null;
+    if (!agent || !decisionId) {
+      koa.status = 400;
+      koa.body = { ok: false, error: !agent ? '决策存储未就绪' : '缺少 decisionId' };
+      return;
+    }
+    const updated = agent.addOutcome(decisionId, {
+      type: 'reopened',
+      operatorId: 'webui',
+      operatorName: 'WebUI管理员',
+      reason,
+      updateStatus: 'executed',
+    });
+    if (!updated) {
+      koa.status = 404;
+      koa.body = { ok: false, error: `未找到决策 #${decisionId}` };
+      return;
+    }
+    json(koa, { ok: true, decision: updated, message: `已恢复待复核 #${updated.decision_id}` });
+    broadcastEvent('agent', { event: 'decision.reopened', decisionId: updated.decision_id });
+  });
+
+  ctx.server.post(`${route}/api/agent/decisions/recall`, async (koa) => {
+    if (!guard(koa)) return;
+    const body = await readBody(koa);
+    const decisionId = String(body.decisionId || '').trim();
+    let groupId = String(body.groupId || '').trim();
+    let messageId = String(body.messageId || '').trim();
+    if ((!groupId || !messageId) && decisionId) {
+      const resolved = getAgentDb();
+      const rec = resolved?.store?.getDecision?.(decisionId);
+      if (rec) {
+        groupId = groupId || String(rec.group_id || '');
+        messageId = messageId || String(rec.message_id || '');
+      }
+    }
+    if (!groupId || !messageId) {
+      koa.status = 400;
+      koa.body = { ok: false, error: '缺少 groupId 或 messageId' };
+      return;
+    }
+    const sdk = ctx.root?.get?.('qqgmSdk') || null;
+    if (!sdk || typeof sdk.recallMessage !== 'function') {
+      koa.status = 400;
+      koa.body = { ok: false, error: '主插件未就绪，无法执行撤回' };
+      return;
+    }
+    try {
+      const result = await sdk.recallMessage(groupId, messageId, {
+        decisionId,
+        operatorId: 'webui',
+        reason: String(body.reason || 'WebUI 手动撤回'),
+      });
+      json(koa, result, result.ok ? 200 : 400);
+    } catch (error) {
+      koa.status = 500;
+      koa.body = { ok: false, error: String(error && error.message || error) };
+    }
+  });
+
+  ctx.server.post(`${route}/api/agent/policies/rollback`, async (koa) => {
+    if (!guard(koa)) return;
+    const body = await readBody(koa);
+    const resolved = getAgentDb();
+    const agent = resolved ? resolved.store : null;
+    const targetVersion = Number(body.targetVersion || 0);
+    if (!agent || !targetVersion) {
+      koa.status = 400;
+      koa.body = { ok: false, error: !agent ? '决策存储未就绪' : '缺少目标版本号 targetVersion' };
+      return;
+    }
+    const rolled = agent.rollbackPolicyVersion({
+      scopeKind: String(body.scopeKind || 'global'),
+      scopeId: String(body.scopeId || ''),
+      targetVersion,
+      createdBy: 'webui',
+      reason: String(body.reason || 'WebUI 一键回滚策略'),
+    });
+    if (!rolled) {
+      koa.status = 404;
+      koa.body = { ok: false, error: `未找到策略版本 v${targetVersion}` };
+      return;
+    }
+    let configApplied = false;
+    try {
+      if (rolled.params && Object.keys(rolled.params).length) {
+        const currentValues = readMainConfig(ctx).values || {};
+        const merged = mergeRollbackToMainValues(currentValues, rolled.params);
+        writeMainValues(ctx, merged);
+        configApplied = true;
+      }
+    } catch { /* ignore */ }
+    json(koa, {
+      ok: true,
+      policy: rolled,
+      configApplied,
+      restartRequired: configApplied,
+      message: `已生成策略 v${rolled.version}（回滚自 v${targetVersion}）${configApplied ? '，已写回配置' : ''}`,
+    });
   });
 
   // ---------------------------------------------------------------- 附属插件配置
@@ -504,6 +923,7 @@ function apply(ctx, config) {
       }
       if (!result.keys.length) throw new Error('没有可写入的字段');
       json(koa, { ok: true, ...result, restartRequired: true });
+      broadcastEvent('agent', { event: 'policy.saved' });
     } catch (error) {
       koa.status = 400;
       koa.body = { ok: false, error: String(error && error.message || error) };
@@ -544,6 +964,7 @@ function apply(ctx, config) {
     try {
       const result = writeMemoryConfig(ctx, { backend, dbFile });
       json(koa, { ok: true, ...result, restartRequired: true });
+      broadcastEvent('agent', { event: 'policy.saved' });
     } catch (error) {
       koa.status = 400;
       koa.body = { ok: false, error: String(error && error.message || error) };

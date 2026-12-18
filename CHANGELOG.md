@@ -1,5 +1,83 @@
 # 更新日志
 
+## 1.2.1
+
+正式版：新增对全家桶元包 `koishi-plugin-qq-chat-agent` 的完整向后兼容支持（closes #18）。
+
+### 新增与兼容
+
+- 识别 `ctx.root.get('qqChatAgentSuite')` 运行时契约，兼容 pnpm 严格隔离模式下的子插件发现与启用状态读取；
+- 当 `koishi.yml` 使用 `qq-chat-agent:` 块（无独立 `@nestim/*:` 块）时，主插件、记忆库与各附属插件配置的读写自动无损映射至顶层快捷项与嵌套子块；
+- 独立安装 `@nestim/*` 的存量用户保持 100% 兼容且优先；补全 `KNOWN` 中的 `@nestim/koishi-plugin-qqgm-sqlite`。
+
+## 1.2.1-1（实验预发布）
+
+### 新增与兼容（refs #18）
+
+- **兼容全家桶元包 `koishi-plugin-qq-chat-agent`（`lib/suite.js`）**：
+  - 识别 `ctx.root.get('qqChatAgentSuite')` 运行时契约，修复 pnpm 严格依赖隔离下 `@nestim/*` 子包列表发现、版本与启用状态识别；
+  - 当 `koishi.yml` 仅包含 `qq-chat-agent:<id>:` 配置块、不存在独立 `@nestim/*:` 块时，主插件配置（含顶部快捷字段与 `main:` 嵌套字段）、记忆后端配置以及各附属插件配置（`sqlite` / `webui` / `monitor` / `chatStyle` / `meme` / `private`）均自动映射并无损写回对应嵌套位置，且兼容 `monitor: {}` 等空对象写法；
+  - 独立安装 `@nestim/*` 的存量配置逻辑保持 100% 优先且向后兼容；
+  - 补全 `KNOWN` 清单中的 `@nestim/koishi-plugin-qqgm-sqlite`。
+
+## 1.2.0
+
+正式版：新增「处置复盘」页与实时推送，监控页补齐缓存命中率（收口 1.2.0-1 ~ 1.2.0-5 全部实验迭代，详见下方各预发布条目）。
+
+### 新增
+
+- **处置复盘页（`?page=agent`）与 `/api/agent/*` 接口**：决策列表筛选、状态语义徽标、折叠时间线、反思经验高亮、撤销误判弹窗、手动撤回弹窗与策略版本一键回滚；
+- **反思记忆卡片与双向恢复**：`POST /api/agent/reflections/revoke` / `restore`，反思记忆支持「撤销 ↔ 恢复」，撤销后自动禁止同类错误结论再次写回；决策支持「恢复待复核」（时间线追加 `reopened` 审计记录，不抹除历史）；
+- **策略版本差异与安全回滚**：`GET /api/agent/decisions` 返回 `diffPrev` / `diffActive`，版本卡片直接展示中文变更标签，历史版本可展开「对比当前」；回滚仅合并风控字段，绝不覆盖 `groupRules` 中的 AI 聊天 / 冷却 / 预算配置；
+- **SSE 实时推送**：新增 `GET /api/stream` 与顶栏实时推送开关（附 20 秒兜底轮询）；
+- **监控页缓存命中率**：新增全局与分群缓存命中率卡片（进度条 + 命中 / 输入 token）、顶栏分群筛选与「分群概览」缓存命中率列，`GET /api/monitor` 支持 `groupId` 过滤。
+
+### 修复
+
+- 保存主插件配置时仅在风控参数真正变化时才生成新策略版本，不再因修改 AI 聊天配置空刷版本号；
+- 修复分群配置页保存时因遗留模板碎片导致的静默报错；
+- 修复直接访问 `?page=agent` 时 `agentState` 提升顺序导致的初始化报错。
+
+### 兼容性
+
+- 配套主插件 `2.0.0`、`qqgm-sqlite 1.2.0`、`qqgm-monitor 1.3.0`；未安装 `qqgm-sqlite` 时自动回落主插件内置 `agentStore`。
+
+## 1.2.0-5（实验预发布）
+
+### 新增与修复（refs #17）
+
+- **策略版本差异展示、无变化去重与安全回滚（`lib/policy-diff.js`、`index.js`、`public/app.js`、`public/styles.css`）**：
+  - 补齐全局与分群风控快照字段（修正 `bannedWordScoreThreshold` 字段名并兼容旧快照 `bannedWordThreshold`，补齐违禁词/强关键词/白名单/自动禁言踢人/AI 管控等完整风控项）；
+  - 保存主插件配置时仅在风控参数相对当前生效版真正变化时才生成新版本，自动把差异摘要写入版本原因，不再因修改 AI 聊天配置而空刷版本号；
+  - `GET /api/agent/decisions` 返回 `diffPrev`（较上一版差异）与 `diffActive`（较当前生效版差异），策略版本卡片直接展示中文变更标签，历史版本支持展开 **「对比当前」** 预览回滚影响；
+  - 策略回滚采用风控字段安全合并（`mergeRollbackToMainValues`），仅恢复风控参数，绝不覆盖 `groupRules` 中的 AI 聊天/冷却/预算等非风控配置。
+
+## 1.2.0-4（实验预发布）
+
+### 新增与修复
+
+- **处置复盘页新增「反思记忆」卡片与双向恢复操作（Issue #9）**：
+  - 新增 `POST /api/agent/reflections/revoke`、`POST /api/agent/reflections/restore` 与 `POST /api/agent/decisions/reopen`；
+  - 反思记忆支持 `撤销 ↔ 恢复` 双向切换（一键撤销并防重写，随时可恢复）；
+  - 处置记录在 `已确认` / `已撤销` 状态提供 **「恢复待复核」** 按钮（时间线追加 `reopened` 审计记录，不抹除历史）。
+
+## 1.2.0-3（实验预发布）
+
+### 新增
+
+- 新增 **「处置复盘」** 页面（`?page=agent`）与 `/api/agent/*` 接口：支持决策列表筛选、状态语义徽标、折叠时间线、反思经验高亮、撤销误判弹窗、手动撤回弹窗与策略版本一键回滚；
+- 新增 `GET /api/stream` SSE 实时推送与顶栏实时推送开关（附 20s 兜底轮询）；
+- 监控页新增 **缓存命中率** 卡片（进度条 + 命中/输入 token）、顶栏 **分群筛选** 下拉框、「分群概览」表缓存命中率列（支持点击行切换群）以及调用明细单次缓存比例展示；`GET /api/monitor` 支持 `groupId` 参数过滤。
+
+### 修复
+
+- 修复分群配置页保存时因遗留模板碎片导致的静默报错；
+- 修复直接访问 `?page=agent` 时 `agentState` 提升顺序导致的初始化报错。
+
+### 兼容性
+
+- 无 `qqgm-sqlite` 时自动回落主插件内置 `agentStore`；实验分支 `exp/v2.0`，可按 tag `v1.2.0-3` 回滚。
+
 ## 1.1.0
 
 ### 新增
