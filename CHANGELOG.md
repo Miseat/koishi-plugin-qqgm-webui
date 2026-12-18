@@ -1,5 +1,15 @@
 # 更新日志
 
+## 1.2.1
+
+正式版：新增对全家桶元包 `koishi-plugin-qq-chat-agent` 的完整向后兼容支持（closes #18）。
+
+### 新增与兼容
+
+- 识别 `ctx.root.get('qqChatAgentSuite')` 运行时契约，兼容 pnpm 严格隔离模式下的子插件发现与启用状态读取；
+- 当 `koishi.yml` 使用 `qq-chat-agent:` 块（无独立 `@nestim/*:` 块）时，主插件、记忆库与各附属插件配置的读写自动无损映射至顶层快捷项与嵌套子块；
+- 独立安装 `@nestim/*` 的存量用户保持 100% 兼容且优先；补全 `KNOWN` 中的 `@nestim/koishi-plugin-qqgm-sqlite`。
+
 ## 1.2.1-1（实验预发布）
 
 ### 新增与兼容（refs #18）
