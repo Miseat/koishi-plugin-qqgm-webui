@@ -467,7 +467,7 @@ function apply(ctx, config) {
   }
 
   ctx.server.get(`${route}/api/config/main`, (koa) => {
-    const schema = mainGroups();
+    const schema = mainGroups(ctx);
     const cfg = readMainConfig(ctx);
     json(koa, {
       available: schema.length > 0,

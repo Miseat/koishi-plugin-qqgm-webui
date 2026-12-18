@@ -1,5 +1,15 @@
 # 更新日志
 
+## 1.2.1-1（实验预发布）
+
+### 新增与兼容（refs #18）
+
+- **兼容全家桶元包 `koishi-plugin-qq-chat-agent`（`lib/suite.js`）**：
+  - 识别 `ctx.root.get('qqChatAgentSuite')` 运行时契约，修复 pnpm 严格依赖隔离下 `@nestim/*` 子包列表发现、版本与启用状态识别；
+  - 当 `koishi.yml` 仅包含 `qq-chat-agent:<id>:` 配置块、不存在独立 `@nestim/*:` 块时，主插件配置（含顶部快捷字段与 `main:` 嵌套字段）、记忆后端配置以及各附属插件配置（`sqlite` / `webui` / `monitor` / `chatStyle` / `meme` / `private`）均自动映射并无损写回对应嵌套位置，且兼容 `monitor: {}` 等空对象写法；
+  - 独立安装 `@nestim/*` 的存量配置逻辑保持 100% 优先且向后兼容；
+  - 补全 `KNOWN` 清单中的 `@nestim/koishi-plugin-qqgm-sqlite`。
+
 ## 1.2.0
 
 正式版：新增「处置复盘」页与实时推送，监控页补齐缓存命中率（收口 1.2.0-1 ~ 1.2.0-5 全部实验迭代，详见下方各预发布条目）。
