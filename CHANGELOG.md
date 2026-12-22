@@ -1,5 +1,17 @@
 # 更新日志
 
+## 1.3.0-1（实验预发布）
+
+### 新增与修复（refs #19）
+
+- **配置保存自动热重载（`lib/reload.js`）**：
+  - 写完 `koishi.yml` 后直接从磁盘读取最新插件配置（不调用会丢失注释的 `loader.readConfig()`），同步更新 `loader.config.plugins[instanceKey]` 并调用 `loader.reload(loader.entry, instanceKey, nextConfig)` 热重载生效；
+  - 接入 `POST /api/config/main`、`POST /api/config/plugin`、`POST /api/config/memory`、`POST /api/agent/policies/rollback`、`POST /api/memory/migrate`；修改 WebUI 自身配置时延迟 150ms 热重载，避免中断当前 HTTP 响应；
+  - 无 `ctx.loader` 的旧/测试环境保持向后兼容，返回 `reloaded: false, restartRequired: true`。
+- **右上角 `⟳` 按钮升级为一键重载配置并刷新页面**：
+  - 新增 `POST /api/reload` 接口（需要 token 鉴权），默认热重载全部 QQGM 相关插件（跳过 `qqgm-webui` 自身）；
+  - 前端保存提示根据后端返回的 `reloaded` / `deferredInstances` / `reloadError` 动态显示「已热重载生效」或回退提示。
+
 ## 1.2.1
 
 正式版：新增对全家桶元包 `koishi-plugin-qq-chat-agent` 的完整向后兼容支持（closes #18）。

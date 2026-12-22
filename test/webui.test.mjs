@@ -130,6 +130,18 @@ async function getJson(pathname, withToken = true) {
   return { res, data: await res.json().catch(() => null) };
 }
 
+async function postJson(pathname, body, withToken = true) {
+  const target = withToken
+    ? `${pathname}${pathname.includes('?') ? '&' : '?'}token=secret-token`
+    : pathname;
+  const res = await fetch(url(target), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  });
+  return { status: res.status, res, data: await res.json().catch(() => null) };
+}
+
 before(async () => {
   temp = fs.mkdtempSync(path.join(os.tmpdir(), 'qqgm-webui-test-'));
   fs.mkdirSync(path.join(temp, 'data'), { recursive: true });
@@ -569,4 +581,76 @@ test('记忆库分页与分类筛选', async () => {
   assert.equal(jargon.data.matched, 6);
   assert.ok(jargon.data.items.every((item) => item.category === '群内黑话'));
   assert.equal(jargon.data.categories.find((item) => item.category === '群内黑话').n, 6);
+});
+
+test('无 loader 时保存主配置兼容返回 reloaded=false, restartRequired=true', async () => {
+  delete ctx.root.loader;
+  delete ctx.loader;
+  const { status, data } = await postJson('/qqgm/api/config/main', {
+    values: { aiMessageThreshold: 12 },
+  });
+  assert.equal(status, 200);
+  assert.equal(data.ok, true);
+  assert.equal(data.reloaded, false);
+  assert.equal(data.restartRequired, true);
+});
+
+test('有 loader 时保存主配置与 WebUI 配置自动热重载，且 /api/reload 需鉴权并跳过自身', async () => {
+  const calls = [];
+  const entry = { id: 'entry' };
+  const loader = {
+    entry,
+    config: { plugins: {} },
+    async reload(parent, key, cfg) {
+      calls.push({ parent, key, cfg });
+    },
+  };
+  ctx.root.loader = loader;
+
+  // 1) POST /api/config/main 自动热重载主插件
+  const mainRes = await postJson('/qqgm/api/config/main', {
+    values: { aiMessageThreshold: 16 },
+  });
+  assert.equal(mainRes.status, 200);
+  assert.equal(mainRes.data.ok, true);
+  assert.equal(mainRes.data.reloaded, true);
+  assert.equal(mainRes.data.restartRequired, false);
+  assert.deepEqual(mainRes.data.reloadedInstances, ['@nestim/qq-group-manager:test1']);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].parent, entry);
+  assert.equal(calls[0].key, '@nestim/qq-group-manager:test1');
+  assert.equal(calls[0].cfg.aiMessageThreshold, 16);
+  assert.equal(loader.config.plugins['@nestim/qq-group-manager:test1'].aiMessageThreshold, 16);
+
+  // 2) POST /api/config/plugin 修改 WebUI 自身配置时延迟重载，不阻塞响应
+  calls.length = 0;
+  const selfRes = await postJson('/qqgm/api/config/plugin', {
+    name: '@nestim/koishi-plugin-qqgm-webui',
+    values: { logLines: 600 },
+  });
+  assert.equal(selfRes.status, 200);
+  assert.equal(selfRes.data.ok, true);
+  assert.equal(selfRes.data.restartRequired, false);
+  assert.deepEqual(selfRes.data.deferredInstances, ['@nestim/qqgm-webui:web1']);
+  assert.equal(calls.length, 0, 'WebUI 自身重载应延迟执行');
+  await new Promise((resolve) => setTimeout(resolve, 260));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].key, '@nestim/qqgm-webui:web1');
+  assert.equal(calls[0].cfg.logLines, 600);
+
+  // 3) POST /api/reload 未带 token 返回 401
+  const unauth = await fetch(`${base}/qqgm/api/reload`, { method: 'POST' });
+  assert.equal(unauth.status, 401);
+
+  // 4) POST /api/reload 带 token 重载主插件与附属插件，跳过 qqgm-webui 自身
+  calls.length = 0;
+  const reloadRes = await postJson('/qqgm/api/reload', {});
+  assert.equal(reloadRes.status, 200);
+  assert.equal(reloadRes.data.ok, true);
+  assert.ok(reloadRes.data.reloaded.includes('@nestim/qq-group-manager:test1'));
+  assert.ok(reloadRes.data.reloaded.includes('@nestim/qqgm-sqlite:sql1'));
+  assert.ok(!reloadRes.data.reloaded.includes('@nestim/qqgm-webui:web1'));
+  assert.ok(!calls.some((item) => item.key === '@nestim/qqgm-webui:web1'));
+
+  delete ctx.root.loader;
 });

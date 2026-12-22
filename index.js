@@ -18,6 +18,7 @@ const { readPluginConfig, writePluginConfig } = require('./lib/plugin-config');
 const { botStatus } = require('./lib/bot');
 const { createLogBuffer } = require('./lib/logbuf');
 const { createRegistry, publicPage } = require('./lib/sdk');
+const { reloadInstances, reloadAllQqgmPlugins, summarizeReloadResult } = require('./lib/reload');
 const {
   extractPolicySnapshot,
   diffPolicyParams,
@@ -517,7 +518,14 @@ function apply(ctx, config) {
           }
         }
       } catch { /* 策略快照失败不影响主配置保存 */ }
-      json(koa, { ok: true, ...result, policySaved, restartRequired: true });
+      const reloadRes = await reloadInstances(ctx, ['@nestim/koishi-plugin-qq-group-manager'], { includeSelf: false });
+      const reloadInfo = summarizeReloadResult(reloadRes);
+      if (reloadInfo.reloaded) {
+        logger.info(`[reload] 已热重载插件：${reloadInfo.reloadedInstances.join(', ')}`);
+      } else if (reloadInfo.reloadError) {
+        logger.warn(`[reload] 热重载失败：${reloadInfo.reloadError}`);
+      }
+      json(koa, { ok: true, ...result, policySaved, ...reloadInfo });
       if (policySaved) broadcastEvent('agent', { event: 'policy.saved' });
     } catch (error) {
       koa.status = 400;
@@ -808,20 +816,29 @@ function apply(ctx, config) {
       return;
     }
     let configApplied = false;
+    let reloadInfo = { reloaded: false, reloadedInstances: [], deferredInstances: [], reloadError: null, restartRequired: false };
     try {
       if (rolled.params && Object.keys(rolled.params).length) {
         const currentValues = readMainConfig(ctx).values || {};
         const merged = mergeRollbackToMainValues(currentValues, rolled.params);
         writeMainValues(ctx, merged);
         configApplied = true;
+        const reloadRes = await reloadInstances(ctx, ['@nestim/koishi-plugin-qq-group-manager'], { includeSelf: false });
+        reloadInfo = summarizeReloadResult(reloadRes);
+        if (reloadInfo.reloaded) {
+          logger.info(`[reload] 策略回滚已热重载插件：${reloadInfo.reloadedInstances.join(', ')}`);
+        } else if (reloadInfo.reloadError) {
+          logger.warn(`[reload] 策略回滚热重载失败：${reloadInfo.reloadError}`);
+        }
       }
     } catch { /* ignore */ }
     json(koa, {
       ok: true,
       policy: rolled,
       configApplied,
-      restartRequired: configApplied,
-      message: `已生成策略 v${rolled.version}（回滚自 v${targetVersion}）${configApplied ? '，已写回配置' : ''}`,
+      ...reloadInfo,
+      restartRequired: configApplied ? reloadInfo.restartRequired : false,
+      message: `已生成策略 v${rolled.version}（回滚自 v${targetVersion}）${configApplied ? (reloadInfo.reloaded ? '，已写回配置并热重载生效' : '，已写回配置') : ''}`,
     });
   });
 
@@ -922,7 +939,21 @@ function apply(ctx, config) {
         result.keys.push(...wrote.keys);
       }
       if (!result.keys.length) throw new Error('没有可写入的字段');
-      json(koa, { ok: true, ...result, restartRequired: true });
+      const reloadTargets = [];
+      if (Object.keys(local).length) reloadTargets.push(pkg);
+      if (Object.keys(foreign).length) reloadTargets.push('@nestim/koishi-plugin-qq-group-manager');
+      const reloadRes = await reloadInstances(ctx, reloadTargets, { includeSelf: true });
+      const reloadInfo = summarizeReloadResult(reloadRes);
+      if (reloadInfo.reloaded) {
+        logger.info(`[reload] 已热重载插件：${reloadInfo.reloadedInstances.join(', ')}`);
+      }
+      if (reloadInfo.deferredInstances.length) {
+        logger.info(`[reload] 已安排延迟热重载：${reloadInfo.deferredInstances.join(', ')}`);
+      }
+      if (reloadInfo.reloadError) {
+        logger.warn(`[reload] 热重载失败：${reloadInfo.reloadError}`);
+      }
+      json(koa, { ok: true, ...result, ...reloadInfo });
       broadcastEvent('agent', { event: 'policy.saved' });
     } catch (error) {
       koa.status = 400;
@@ -963,7 +994,14 @@ function apply(ctx, config) {
     const dbFile = String(body.dbFile || readMemoryConfig(ctx).dbFile);
     try {
       const result = writeMemoryConfig(ctx, { backend, dbFile });
-      json(koa, { ok: true, ...result, restartRequired: true });
+      const reloadRes = await reloadInstances(ctx, ['@nestim/koishi-plugin-qq-group-manager'], { includeSelf: false });
+      const reloadInfo = summarizeReloadResult(reloadRes);
+      if (reloadInfo.reloaded) {
+        logger.info(`[reload] 已热重载插件：${reloadInfo.reloadedInstances.join(', ')}`);
+      } else if (reloadInfo.reloadError) {
+        logger.warn(`[reload] 热重载失败：${reloadInfo.reloadError}`);
+      }
+      json(koa, { ok: true, ...result, ...reloadInfo });
       broadcastEvent('agent', { event: 'policy.saved' });
     } catch (error) {
       koa.status = 400;
@@ -1007,8 +1045,16 @@ function apply(ctx, config) {
       const stats = db.memory.stats();
       if (owned) db.close();
       let configResult = null;
+      let reloadInfo = { reloaded: false, reloadedInstances: [], deferredInstances: [], reloadError: null, restartRequired: false };
       if (body.switchBackend !== false) {
         configResult = writeMemoryConfig(ctx, { backend: 'sqlite', dbFile });
+        const reloadRes = await reloadInstances(ctx, ['@nestim/koishi-plugin-qq-group-manager'], { includeSelf: false });
+        reloadInfo = summarizeReloadResult(reloadRes);
+        if (reloadInfo.reloaded) {
+          logger.info(`[reload] 记忆迁移已热重载插件：${reloadInfo.reloadedInstances.join(', ')}`);
+        } else if (reloadInfo.reloadError) {
+          logger.warn(`[reload] 记忆迁移热重载失败：${reloadInfo.reloadError}`);
+        }
       }
       json(koa, {
         ok: true,
@@ -1017,13 +1063,34 @@ function apply(ctx, config) {
         mdFiles: md.files.length,
         switchBackend: !!configResult,
         backup: configResult && configResult.backup,
-        restartRequired: !!configResult,
+        ...reloadInfo,
+        restartRequired: configResult ? reloadInfo.restartRequired : false,
       });
     } catch (error) {
       try { if (owned) db.close(); } catch { /* ignore */ }
       koa.status = 500;
       koa.body = { ok: false, error: String(error && error.message || error) };
     }
+  });
+
+  ctx.server.post(`${route}/api/reload`, async (koa) => {
+    if (!guard(koa)) return;
+    const body = await readBody(koa);
+    const hasTargets = Array.isArray(body.targets) && body.targets.length > 0;
+    const res = hasTargets
+      ? await reloadInstances(ctx, body.targets, { includeSelf: false })
+      : await reloadAllQqgmPlugins(ctx);
+    if (!res.supported) {
+      json(koa, { ok: false, supported: false, error: '当前运行环境不支持热重载，请重启 Koishi' });
+      return;
+    }
+    if (res.reloaded.length) {
+      logger.info(`[reload] 手动热重载插件：${res.reloaded.join(', ')}`);
+    }
+    if (res.failed.length) {
+      logger.warn(`[reload] 手动热重载部分失败：${res.failed.map((item) => `${item.instance}:${item.error}`).join('; ')}`);
+    }
+    json(koa, { ok: res.failed.length === 0, ...res });
   });
 
   ctx.server.get(`${route}/api/logs`, (koa) => {

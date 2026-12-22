@@ -999,6 +999,16 @@ $('#migrateMemory')?.addEventListener('click', async () => {
   }
 });
 
+function saveResultToast(data, prefix = '已保存') {
+  if (data && (data.reloaded || (Array.isArray(data.deferredInstances) && data.deferredInstances.length))) {
+    return `${prefix}并已热重载生效`;
+  }
+  if (data && data.reloadError) {
+    return `${prefix}，热重载失败（${data.reloadError}），请重启 Koishi`;
+  }
+  return `${prefix}，重启 Koishi 后生效`;
+}
+
 $('#switchSqlite')?.addEventListener('click', async () => {
   const sqliteTotal = memoryState?.sqliteTotal || 0;
   if (!sqliteTotal) {
@@ -1009,8 +1019,8 @@ $('#switchSqlite')?.addEventListener('click', async () => {
   const extra = mdTotal ? `\n\n注意：还有 ${mdTotal} 条 MD 未确认迁移，切换后主插件只读 SQLite。` : '';
   if (!confirm(`切换主插件记忆后端到 sqlite？${extra}\n\n会先备份 koishi.yml，重启后生效。`)) return;
   try {
-    await apiPost('api/memory/config', { backend: 'sqlite' });
-    showToast('已切换，重启 Koishi 后生效');
+    const data = await apiPost('api/memory/config', { backend: 'sqlite' });
+    showToast(saveResultToast(data, '已切换'));
     setTimeout(() => location.reload(), 1600);
   } catch (error) {
     showToast(`切换失败：${String(error.message || error)}`);
@@ -1020,8 +1030,8 @@ $('#switchSqlite')?.addEventListener('click', async () => {
 $('#switchMd')?.addEventListener('click', async () => {
   if (!confirm('把主插件记忆后端切回 md？SQLite 数据不会删除，可随时切回。')) return;
   try {
-    await apiPost('api/memory/config', { backend: 'md' });
-    showToast('已切回 md，重启后生效');
+    const data = await apiPost('api/memory/config', { backend: 'md' });
+    showToast(saveResultToast(data, '已切回 md'));
     setTimeout(() => location.reload(), 1500);
   } catch (error) {
     showToast(`切换失败：${String(error.message || error)}`);
@@ -1248,8 +1258,8 @@ async function saveGroupConfig() {
   }
   groupConfig.rules = groupConfig.rules.filter((entry) => groupConfigHasValue(entry));
   try {
-    await apiPost('api/config/main', { values: { groupRules: groupConfig.rules } });
-    showToast('已保存，重启 Koishi 后生效');
+    const data = await apiPost('api/config/main', { values: { groupRules: groupConfig.rules } });
+    showToast(saveResultToast(data, '已保存'));
     renderGroupConfig();
   } catch (error) {
     showToast(`保存失败：${String(error.message || error)}`);
@@ -1541,7 +1551,7 @@ function renderMainGroup(index) {
         <div class="schema-field-control">${control}</div>
       </div>`;
     }).join('')
-    + '<div class="form-foot"><span>保存只改本组字段；写前备份 koishi.yml，重启后生效</span></div>';
+    + '<div class="form-foot"><span>保存只改本组字段；写前备份 koishi.yml 并自动热重载生效</span></div>';
   const save = $('#saveMainSchemaGroup');
   if (save) save.onclick = () => saveMainGroup(group);
 
@@ -1635,7 +1645,7 @@ async function saveMainGroup(group) {
       } else values[field.key] = input.value;
     }
     const data = await apiPost('api/config/main', { values });
-    showToast(`已保存 ${data.keys.length} 项，重启 Koishi 后生效`);
+    showToast(saveResultToast(data, `已保存 ${data.keys.length} 项`));
   } catch (error) {
     showToast(`保存失败：${String(error.message || error)}`);
   }
@@ -2400,13 +2410,13 @@ async function savePluginConfig(info) {
   }
   try {
     const data = await apiPost('api/config/plugin', { name: info.name, values });
-    showToast(`已保存 ${data.keys.length} 项，重启 Koishi 后生效`);
+    showToast(saveResultToast(data, `已保存 ${data.keys.length} 项`));
     if (info.name === '@nestim/koishi-plugin-qqgm-memory') {
       updateMemorySyncNote();
       initMemoryData();
     }
     if (info.name === '@nestim/koishi-plugin-qqgm-webui' && Object.prototype.hasOwnProperty.call(values, 'token')) {
-      showToast('令牌已保存：重启后请用新令牌访问当前地址');
+      showToast(data.deferredInstances?.length ? '令牌已保存，热重载后请用新令牌访问当前地址' : '令牌已保存：重启后请用新令牌访问当前地址');
     }
     refreshStatus();
   } catch (error) {
@@ -2509,7 +2519,29 @@ if (memorySearch) {
 
 $('#memoryBackend')?.addEventListener('click', () => showToast('可在左侧 qqgm-memory 里切换主插件后端'));
 
-$('#refreshData')?.addEventListener('click', () => location.reload());
+$('#refreshData')?.addEventListener('click', async (event) => {
+  const btn = event.currentTarget;
+  if (btn && btn.disabled) return;
+  if (btn) btn.disabled = true;
+  showToast('正在重载 Bot 配置…');
+  try {
+    const res = await apiPost('api/reload', {});
+    if (res && res.ok) {
+      const count = Array.isArray(res.reloaded) ? res.reloaded.length : 0;
+      showToast(count > 0 ? `已重载 ${count} 个插件配置，正在刷新页面` : '没有需要重载的插件，正在刷新页面');
+    } else {
+      const reason = (res && res.error)
+        || (Array.isArray(res?.failed) && res.failed.length ? res.failed.map((item) => `${item.instance}: ${item.error}`).join('; ') : '重载失败');
+      showToast(`配置重载失败：${reason}`);
+    }
+  } catch (error) {
+    showToast(`配置重载失败：${String(error.message || error)}`);
+  } finally {
+    refreshActivePageSilently('all');
+    refreshStatus();
+    setTimeout(() => location.reload(), 600);
+  }
+});
 
 $('#exportSnapshot')?.addEventListener('click', async () => {
   try {
