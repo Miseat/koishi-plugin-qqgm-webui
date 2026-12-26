@@ -10,34 +10,17 @@ const titles = {
   logs: '日志',
 };
 
-// 分群配置页：一个群 + 一个功能，只编辑该功能下的覆盖字段。
-const GROUP_FUNCTIONS = [
-  {
-    id: 'ai',
-    title: 'AI 回复',
-    keys: ['enableAiReply', 'aiMessageThreshold', 'aiRandomReplyProbability', 'aiPseudoRandom', 'aiPseudoRandomStep', 'aiMinReplyIntervalSeconds', 'aiCooldownNotice'],
-  },
-  {
-    id: 'words',
-    title: '词库',
-    keys: ['bannedWords', 'whitelistKeywords', 'strongKeywords', 'whitelistOnlyOwners'],
-  },
-  {
-    id: 'moderation',
-    title: '消息管控',
-    keys: ['dryRun', 'aiModerationEnabled', 'aiModerationMode', 'aiModerationMaxMuteMinutes', 'aiModerationAllowKickPropose', 'blockCardMessage', 'blockForwardMessage', 'autoDeleteViolation', 'sendViolationNotice', 'autoMuteEnabled', 'autoMuteThreshold', 'autoMuteMinutes', 'autoKickEnabled', 'autoKickThreshold', 'autoViolationWindowMinutes'],
-  },
-  {
-    id: 'join',
-    title: '入群审核',
-    keys: ['enableJoinRequestReview'],
-  },
-  {
-    id: 'blacklist',
-    title: '黑名单',
-    keys: ['blacklistEnabled'],
-  },
+// 分群配置页：按后端 Schema 自动标记的 section 动态归类，不再用静态白名单隐藏新字段。
+const GROUP_FUNCTION_SECTIONS = [
+  { id: 'ai', title: 'AI 回复' },
+  { id: 'words', title: '词库' },
+  { id: 'moderation', title: '消息管控' },
+  { id: 'join', title: '入群审核' },
+  { id: 'blacklist', title: '黑名单' },
+  { id: 'other', title: '其他' },
 ];
+const GROUP_FUNCTION_IDS = new Set(GROUP_FUNCTION_SECTIONS.map((item) => item.id));
+const LEGACY_GROUP_AI_KEYS = ['enableAiReply', 'aiMessageThreshold', 'aiRandomReplyProbability', 'aiPseudoRandom', 'aiPseudoRandomStep', 'aiMinReplyIntervalSeconds', 'aiCooldownNotice'];
 let groupConfig = null;
 const agentState = { days: 7, status: '', groupId: '', undoTargetId: '' };
 
@@ -1316,8 +1299,6 @@ document.addEventListener('click', (event) => {
 
 // ---------------------------------------------------------------- 分群配置
 
-const GROUP_AI_KEYS = GROUP_FUNCTIONS.find((item) => item.id === 'ai').keys;
-
 function groupConfigHasValue(rule) {
   return Object.entries(rule || {}).some(([key, value]) => {
     if (key === 'guildId') return false;
@@ -1344,13 +1325,37 @@ function groupConfigRule(guildId) {
   return (groupConfig?.rules || []).find((rule) => String(rule?.guildId || '').trim() === guildId) || null;
 }
 
+function inferGroupFieldSection(field) {
+  if (field && GROUP_FUNCTION_IDS.has(field.section)) return field.section;
+  const name = String(field?.key || '').trim();
+  if (['bannedWords', 'whitelistKeywords', 'strongKeywords', 'whitelistOnlyOwners'].includes(name)
+    || /(?:bannedWord|strongKeyword|whitelist)/i.test(name)) {
+    return 'words';
+  }
+  if (/joinrequest/i.test(name)) return 'join';
+  if (/blacklist/i.test(name)) return 'blacklist';
+  if (/^aiModeration/i.test(name)) return 'moderation';
+  if (/^(?:enableAi|ai[A-Z]|topicCache)/.test(name)) return 'ai';
+  if (/^(?:dryRun|block|autoDelete|sendViolation|autoMute|autoKick|autoViolation)/i.test(name)) {
+    return 'moderation';
+  }
+  return 'other';
+}
+
+function groupConfigFunctions() {
+  const fields = groupConfig?.fields || [];
+  const hasOther = fields.some((field) => inferGroupFieldSection(field) === 'other');
+  return GROUP_FUNCTION_SECTIONS.filter((item) => item.id !== 'other' || hasOther);
+}
+
 function groupConfigCurrentFunction() {
-  return GROUP_FUNCTIONS.find((item) => item.id === groupConfig.selectedFunction) || GROUP_FUNCTIONS[0];
+  const sections = groupConfigFunctions();
+  return sections.find((item) => item.id === groupConfig.selectedFunction) || sections[0];
 }
 
 function groupConfigFields() {
   const fn = groupConfigCurrentFunction();
-  return (groupConfig.fields || []).filter((field) => fn.keys.includes(field.key));
+  return (groupConfig.fields || []).filter((field) => inferGroupFieldSection(field) === fn.id);
 }
 
 async function initGroupConfig(force = false) {
@@ -1383,7 +1388,7 @@ async function initGroupConfig(force = false) {
         rule = { guildId: id };
         rules.push(rule);
       }
-      for (const key of GROUP_AI_KEYS) {
+      for (const key of LEGACY_GROUP_AI_KEYS) {
         if (rule[key] === undefined && item[key] !== undefined && item[key] !== null) rule[key] = item[key];
       }
     }
@@ -1394,7 +1399,7 @@ async function initGroupConfig(force = false) {
       rules,
       groups,
       selectedGroup: groups[0]?.guildId || '',
-      selectedFunction: GROUP_FUNCTIONS[0].id,
+      selectedFunction: GROUP_FUNCTION_SECTIONS[0].id,
       search: '',
       loaded: true,
     };
@@ -1429,8 +1434,8 @@ function renderGroupFunctionFilters() {
   const box = $('#groupFunctionFilters');
   if (!box) return;
   box.innerHTML = '<span class="filter-label">筛选功能：</span>'
-    + GROUP_FUNCTIONS.map((fn) => {
-      const count = (groupConfig.fields || []).filter((field) => fn.keys.includes(field.key)).length;
+    + groupConfigFunctions().map((fn) => {
+      const count = (groupConfig.fields || []).filter((field) => inferGroupFieldSection(field) === fn.id).length;
       return `<button type="button" class="filter-chip ${fn.id === groupConfig.selectedFunction ? 'active' : ''}" data-group-function="${fn.id}">${escHtml(fn.title)} <b>${count}</b></button>`;
     }).join('');
 }
@@ -1737,9 +1742,15 @@ const MAIN_GROUP_ICONS = {
   记忆库: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 4h8M8 12h8M8 16h5',
   黑名单: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM5.6 5.6l12.8 12.8',
   娱乐设置: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM8.5 10h.01M15.5 10h.01M8.5 15c1 1.2 2.2 1.8 3.5 1.8s2.5-.6 3.5-1.8',
+  娱乐与互动: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM8.5 10h.01M15.5 10h.01M8.5 15c1 1.2 2.2 1.8 3.5 1.8s2.5-.6 3.5-1.8',
   群聊互动: 'M16 20v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M9.5 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM21 20v-2a4 4 0 0 0-3-3.9M16.5 3.2a3.5 3.5 0 0 1 0 6.6',
   自定义命令: 'M4 6h16M4 12h16M4 18h16M8 6v12',
   'AI 回复': 'M12 3v3m0 12v3M3 12h3m12 0h3M6 6l2 2m8 8 2 2M18 6l-2 2M8 16l-2 2M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
+  'AI 模型与人设': 'M12 3v3m0 12v3M3 12h3m12 0h3M6 6l2 2m8 8 2 2M18 6l-2 2M8 16l-2 2M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
+  'AI 触发与冷却': 'M13 2 4 14h7l-1 8 9-12h-7l1-8Z',
+  'AI 攒批与话题': 'M5 5h14v10H9l-4 4V5Zm4 4h6m-6 3h4',
+  'AI 上下文与识图': 'M4 6h16v12H4V6Zm3 9 3-3 3 3 2-2 2 2M8.5 9.5h.01',
+  'AI 联网与读网页': 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18',
   权限设置: 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5V11Zm7 4v2',
   日志设置: 'M5 4h14v16H5V4Zm3 4 3 4-3 4m5 0h4',
 };

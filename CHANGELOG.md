@@ -1,5 +1,41 @@
 # 更新日志
 
+## 1.2.3
+
+正式版（收口实验版 `1.2.3-1 ~ 1.2.3-2`，closes #21）。
+
+### 新增与优化
+- **分群配置页改为动态 Schema 归类（`lib/main-schema.js`、`public/app.js`）**：
+  - 新增 `inferGroupRuleSection(key, topGroupTitle)`，为 `groupRules.itemFields` 自动标记 `section`（`ai` / `words` / `moderation` / `join` / `blacklist` / `other`），优先继承主插件顶层分组名并辅以语义前缀规则与 `other` 兜底；
+  - 移除 `GROUP_FUNCTIONS.keys` 静态白名单过滤，按 `field.section` 动态归类与计数，仅在存在未知新字段时显示「其他」页签，彻底解决新增分群字段（如 `aiBurstEnabled`、`aiDailyGroupTokenLimit`）被静默隐藏的问题。
+- **适配主插件 14 分组导航图标（`public/app.js`）**：补齐「娱乐与互动」及 5 个 AI 子分组图标，同时保留旧分组名兼容。
+- **配置标题与说明自动去重拆分（`lib/main-schema.js`、`lib/plugin-config.js`）**：新增 `splitLabelAndDesc()`，自动拆分 `短标题：正文说明`，黑字显示短标题、灰字显示正文，消除复读与逗号截断，并保护 URL 不被误切。
+
+### 兼容性
+- 100% 向后兼容 `1.2.2` 与旧版主插件；回滚可执行 `git checkout v1.2.2` 或重装 `@nestim/koishi-plugin-qqgm-webui@1.2.2`。
+
+### 测试
+- 全量 `npm test` 31/31 通过。
+
+## 1.2.3-2（实验预发布）
+
+> 实验分支 `exp/v1.2.3` 第二次服务器验收版本（refs #21），未发布 npm、未合并 `main`；可按 tag `v1.2.3-2` 回滚。
+
+### 优化（refs #21）
+- **配置标题与说明自动去重拆分（`lib/main-schema.js`、`lib/plugin-config.js`）**：
+  - 新增 `splitLabelAndDesc()`：识别 `短标题：正文说明` 格式后，黑字只显示冒号前短标题、灰字只显示冒号后正文说明，彻底消除黑字灰字复读以及逗号截成半句的问题；兼容无冒号短句（不重复显示灰字）与 URL 前缀保护。
+
+## 1.2.3-1（实验预发布）
+
+> 实验分支 `exp/v1.2.3` 第一次服务器验收版本（refs #21），未发布 npm、未合并 `main`；可按 tag `v1.2.3-1` 回滚。
+
+### 新增与修复（refs #21）
+- **分群配置页改为动态 Schema 归类（`lib/main-schema.js`、`public/app.js`）**：
+  - 后端新增 `inferGroupRuleSection(key, topGroupTitle)`，为 `groupRules.itemFields` 自动标记 `section`（`ai` / `words` / `moderation` / `join` / `blacklist` / `other`），优先继承主插件顶层 Schema 分组名并辅以语义前缀规则与 `other` 兜底；
+  - 前端移除 `GROUP_FUNCTIONS.keys` 静态白名单过滤，按 `field.section` 动态归类与计数，仅在存在未知新字段时显示「其他」页签，彻底解决新增分群字段（如 `aiBurstEnabled`、`aiDailyGroupTokenLimit`）被静默隐藏的问题。
+- **适配主插件重组后的配置分组图标（`public/app.js`）**：
+  - 在 `MAIN_GROUP_ICONS` 补齐「娱乐与互动」及 5 个 AI 子分组（`AI 模型与人设`、`AI 触发与冷却`、`AI 攒批与话题`、`AI 上下文与识图`、`AI 联网与读网页`）的导航图标，同时保留旧分组名兼容。
+
 ## 1.2.2
 
 正式版（收口实验版 `1.3.0-1 ~ 1.3.0-2` 与 Alpine 时区修复，按小版本发布为 `1.2.2`，closes #19, closes #20）。
