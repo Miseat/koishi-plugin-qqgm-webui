@@ -425,18 +425,31 @@ function apply(ctx, config) {
 
   ctx.server.get(`${route}/api/monitor/trend`, (koa) => json(
     koa,
-    monitorTrend(ctx, Number(koa.query.days) || 7),
+    monitorTrend(ctx, {
+      days: Number(koa.query.days) || 7,
+      startDate: String(koa.query.startDate || '').trim(),
+      endDate: String(koa.query.endDate || '').trim(),
+      groupId: String(koa.query.groupId || '').trim(),
+    }),
   ));
 
   ctx.server.get(`${route}/api/monitor`, (koa) => json(
     koa,
-    monitor(ctx, { days: Number(koa.query.days) || 1, groupId: String(koa.query.groupId || '').trim() }),
+    monitor(ctx, {
+      days: Number(koa.query.days) || 1,
+      startDate: String(koa.query.startDate || '').trim(),
+      endDate: String(koa.query.endDate || '').trim(),
+      groupId: String(koa.query.groupId || '').trim(),
+    }),
   ));
 
   ctx.server.get(`${route}/api/monitor/export`, (koa) => {
     if (!guard(koa)) return;
     const days = Math.max(1, Math.min(3650, Number(koa.query.days) || 7));
-    const data = monitorExport(ctx, { days });
+    const startDate = String(koa.query.startDate || '').trim();
+    const endDate = String(koa.query.endDate || '').trim();
+    const groupId = String(koa.query.groupId || '').trim();
+    const data = monitorExport(ctx, { days, startDate, endDate, groupId });
     if (!data.installed) {
       koa.status = 404;
       koa.body = { ok: false, error: data.error || '未安装 qqgm-monitor 或没有数据' };
@@ -446,10 +459,13 @@ function apply(ctx, config) {
       json(koa, data);
       return;
     }
+    const filename = data.custom
+      ? `qqgm-monitor-${data.startDate}_${data.endDate}${groupId ? `-${groupId}` : ''}.csv`
+      : `qqgm-monitor-${days}d-${localDayStamp()}${groupId ? `-${groupId}` : ''}.csv`;
     koa.set('Content-Type', 'text/csv; charset=utf-8');
     koa.set(
       'Content-Disposition',
-      `attachment; filename="qqgm-monitor-${days}d-${localDayStamp()}.csv"`,
+      `attachment; filename="${filename}"`,
     );
     koa.body = `\uFEFF${monitorCsv(data)}`;
   });

@@ -126,21 +126,15 @@
           <div class="grid two">
             <article class="card chart-card">
               <div class="card-head">
-                <div><h2>调用趋势</h2><p id="trendSub">最近 7 天 · 调用次数 / token</p></div>
+                <div><h2>调用趋势</h2><p id="trendSub">最近 7 天 · 调用次数 / token / 金额</p></div>
                 <select class="select tiny" id="trendRange"><option value="7">最近 7 天</option><option value="30">最近 30 天</option></select>
               </div>
-              <div class="chart-legend"><span><i class="dot blue"></i>调用</span><span><i class="dot cyan"></i>token</span></div>
-              <svg class="line-chart" id="trendChart" viewBox="0 0 720 210" preserveAspectRatio="none">
-                <defs>
-                  <linearGradient id="g1" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#5b8def" stop-opacity=".22"/><stop offset="1" stop-color="#5b8def" stop-opacity="0"/></linearGradient>
-                </defs>
-                <g class="grid-lines"><line x1="0" y1="40" x2="720" y2="40"/><line x1="0" y1="90" x2="720" y2="90"/><line x1="0" y1="140" x2="720" y2="140"/><line x1="0" y1="190" x2="720" y2="190"/></g>
-                <path class="area" d="M0 170 C60 150 90 160 130 120 S210 90 260 110 S340 40 390 70 S470 120 520 80 S610 30 660 50 S700 35 720 40 L720 210 L0 210 Z"/>
-                <path class="line blue" d="M0 170 C60 150 90 160 130 120 S210 90 260 110 S340 40 390 70 S470 120 520 80 S610 30 660 50 S700 35 720 40"/>
-                <path class="line cyan dashed" d="M0 185 C70 175 110 180 160 150 S240 155 290 130 S380 150 430 110 S520 130 570 95 S660 90 720 70"/>
-                <g class="dots"><circle cx="130" cy="120" r="3"/><circle cx="260" cy="110" r="3"/><circle cx="390" cy="70" r="3"/><circle cx="520" cy="80" r="3"/><circle cx="660" cy="50" r="3"/></g>
-              </svg>
-              <div class="axis" id="trendAxis"><span>11-26</span><span>11-27</span><span>11-28</span><span>11-29</span><span>11-30</span><span>12-01</span><span>12-02</span></div>
+              <div class="chart-legend" id="trendLegend"><span><i class="dot blue"></i>调用</span><span><i class="dot cyan"></i>token</span><span><i class="dot amber"></i>金额 (¥)</span></div>
+              <div class="chart-wrap">
+                <svg class="line-chart" id="trendChart" viewBox="0 0 720 220"></svg>
+                <div class="chart-tooltip" id="trendTooltip" hidden></div>
+              </div>
+              <div class="axis" id="trendAxis" hidden></div>
             </article>
 
             <article class="card">
@@ -278,8 +272,26 @@
 
         <section class="page" id="page-monitor">
           <div class="page-head">
-            <div><h1>监控</h1><p>调用、失败率、缓存命中率支持按群查看；延迟按回复消息拆阶段（处理 E2E，不含拟人延迟）</p></div>
-            <div class="head-actions"><select class="select" id="monitorGroup"><option value="">全部群</option></select><select class="select" id="monitorRange"><option value="1">今日</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="90">最近 90 天</option></select><button class="btn ghost" id="monitorExport7">导出 7 天</button><button class="btn ghost" id="monitorExport30">导出 30 天</button></div>
+            <div><h1>监控</h1><p>调用、失败率、缓存命中率支持按群与自定义日期范围查看；延迟按回复消息拆阶段（处理 E2E，不含拟人延迟）</p></div>
+            <div class="head-actions">
+              <select class="select" id="monitorGroup"><option value="">全部群</option></select>
+              <select class="select" id="monitorRange"><option value="1">今日</option><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="90">最近 90 天</option></select>
+              <button class="btn ghost" id="monitorExport1">导出今日</button>
+              <button class="btn ghost" id="monitorExport7">导出 7 天</button>
+              <button class="btn ghost" id="monitorExport30">导出 30 天</button>
+            </div>
+          </div>
+          <div class="card date-bar">
+            <div class="date-bar-left">
+              <span class="date-label">自定义日期</span>
+              <input class="date-input" type="date" id="monitorStartDate" aria-label="开始日期" />
+              <span class="date-sep">至</span>
+              <input class="date-input" type="date" id="monitorEndDate" aria-label="结束日期" />
+              <button class="btn primary small" id="monitorApplyDates">查询</button>
+            </div>
+            <div class="date-bar-right">
+              <button class="btn ghost small" id="monitorExportCustom">导出选定范围</button>
+            </div>
           </div>
           <div class="metrics">
             <article class="metric"><div class="metric-top"><span>调用</span><em class="trend" id="monitorRangeLabel">今日</em></div><div class="metric-value" id="monitorCalls">0</div><div class="metric-foot" id="monitorTokens">Token 0 · 成本未配置</div></article>
@@ -287,6 +299,26 @@
             <article class="metric"><div class="metric-top"><span>缓存命中率</span><em class="trend" id="monitorCacheHint">前缀缓存</em></div><div class="metric-value" id="monitorCacheRate">0.0<small>%</small></div><div class="metric-foot" id="monitorCacheFoot">命中 0.0k / 输入 0.0k</div><div class="progress blue"><i id="monitorCacheBar" style="width:0%"></i></div></article>
             <article class="metric"><div class="metric-top"><span>Token 成本</span><em class="trend">自动计价</em></div><div class="metric-value" id="monitorCost">—</div><div class="metric-foot" id="monitorBalance">Token 0 / 余额未知</div></article>
           </div>
+          <article class="card chart-card">
+            <div class="card-head">
+              <div><h2>趋势曲线（调用 / Token / 金额）</h2><p id="monitorTrendSub">按所选日期范围逐日对齐</p></div>
+              <div class="chart-legend" id="monitorTrendLegend"><span><i class="dot blue"></i>调用</span><span><i class="dot cyan"></i>token</span><span><i class="dot amber"></i>金额 (¥)</span></div>
+            </div>
+            <div class="chart-wrap">
+              <svg class="line-chart" id="monitorTrendChart" viewBox="0 0 720 220"></svg>
+              <div class="chart-tooltip" id="monitorTrendTooltip" hidden></div>
+            </div>
+            <div class="axis" id="monitorTrendAxis" hidden></div>
+          </article>
+          <article class="card">
+            <div class="card-head"><div><h2>每日金额与 Token 消耗</h2><p id="monitorDailySub">按选定日期范围展示每日明细</p></div><span class="badge soft" id="monitorDailyCount">0 天</span></div>
+            <div class="dyn-table">
+              <table class="table compact">
+                <thead><tr><th>日期</th><th>调用</th><th>输入 Token</th><th>输出 Token</th><th>缓存命中</th><th>推理 Token</th><th>费用 (¥)</th></tr></thead>
+                <tbody id="monitorDailyBody"><tr><td colspan="7">暂无数据</td></tr></tbody>
+              </table>
+            </div>
+          </article>
           <div class="grid two">
             <article class="card">
               <div class="card-head"><div><h2>分群概览</h2><p>点击群号可筛选该群明细与缓存命中率</p></div><span class="badge soft" id="monitorGroupCount">0 个群</span></div>

@@ -458,6 +458,42 @@ test('监控趋势：按天聚合，支持 7/30 天', async () => {
   const csv = await csvRes.text();
   assert.match(csv, /日期,群号,调用/);
   assert.match(csv, /合计/);
+
+  // 自定义日期范围查询、趋势（含金额）与导出
+  const fmt = (ms) => {
+    const d = new Date(ms);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const todayStr = fmt(now);
+  const yesterdayStr = fmt(now - 86400_000);
+
+  const customMon = await getJson(`/qqgm/api/monitor?startDate=${yesterdayStr}&endDate=${todayStr}`);
+  assert.equal(customMon.data.installed, true);
+  assert.equal(customMon.data.range.custom, true);
+  assert.equal(customMon.data.range.startDate, yesterdayStr);
+  assert.equal(customMon.data.range.endDate, todayStr);
+  assert.equal(customMon.data.calls.calls, 2);
+  assert.equal(customMon.data.dailyBreakdown.length, 2);
+  assert.ok(customMon.data.dailyBreakdown.every((row) => row.cost > 0));
+
+  const customTrend = await getJson(`/qqgm/api/monitor/trend?startDate=${yesterdayStr}&endDate=${todayStr}`);
+  assert.equal(customTrend.data.installed, true);
+  assert.equal(customTrend.data.points.length, 2);
+  assert.equal(customTrend.data.hasCost, true);
+  assert.ok(customTrend.data.points.every((p) => p.cost > 0 && p.prompt_tokens > 0));
+
+  const customCsvRes = await fetch(url(`/qqgm/api/monitor/export?startDate=${yesterdayStr}&endDate=${todayStr}&format=csv&token=secret-token`));
+  assert.equal(customCsvRes.status, 200);
+  const cd = customCsvRes.headers.get('content-disposition') || '';
+  assert.ok(cd.includes(`${yesterdayStr}_${todayStr}`), `expected date range in filename: ${cd}`);
+  const customCsv = await customCsvRes.text();
+  assert.ok(customCsv.includes(todayStr) && customCsv.includes(yesterdayStr));
+  assert.ok(!customCsv.includes(oldDay), 'custom export should exclude out-of-range days');
+
+  const todayCsvRes = await fetch(url('/qqgm/api/monitor/export?days=1&format=csv&token=secret-token'));
+  assert.equal(todayCsvRes.status, 200);
+  const todayCsv = await todayCsvRes.text();
+  assert.ok(todayCsv.includes(todayStr) && !todayCsv.includes(yesterdayStr));
   assert.match(csv, new RegExp(oldDay));
 
   const { exportMonitorFiles } = requireMain(path.join(
