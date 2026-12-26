@@ -1,5 +1,28 @@
 # 更新日志
 
+## 1.2.2
+
+正式版（收口实验版 `1.3.0-1 ~ 1.3.0-2` 与 Alpine 时区修复，按小版本发布为 `1.2.2`，closes #19, closes #20）。
+
+### 新增与修复
+
+- **配置保存自动热重载与右上角一键重载（closes #19）**：
+  - 新增 `lib/reload.js`：写入 `koishi.yml` 后直接从磁盘读取最新插件配置（不调用会丢失注释的 `loader.readConfig()`），同步更新 `loader.config.plugins[instanceKey]` 并调用 `loader.reload(loader.entry, instanceKey, nextConfig)` 热重载生效；
+  - 接入 `POST /api/config/main`、`POST /api/config/plugin`、`POST /api/config/memory`、`POST /api/agent/policies/rollback`、`POST /api/memory/migrate`；修改 WebUI 自身配置时延迟 150ms 热重载，避免中断当前响应；
+  - 新增 `POST /api/reload`（需 token 鉴权，跳过 WebUI 自身），右上角 `⟳` 按钮升级为一键重载配置并刷新页面。
+- **监控页日历范围查看/导出、每日金额明细与趋势图对齐（closes #20）**：
+  - `GET /api/monitor`、`GET /api/monitor/trend`、`GET /api/monitor/export` 支持 `startDate` / `endDate`（`YYYY-MM-DD`）与 `groupId` 过滤；新增「导出今日」与「导出选定范围」CSV（保留 7 天 / 30 天快捷导出）及「每日金额与 Token 消耗」明细表格；
+  - 总览与监控页趋势图统一采用 SVG 内嵌 X 轴与对齐参考线，彻底消除日期与数据点错位，并叠加橙金色「金额 (¥)」曲线与悬停浮层；
+  - 修复精简容器（Alpine 未装 `tzdata`）下 SQLite `'localtime'` 静默回退 UTC 导致与 Node `TZ=Asia/Shanghai` 相差 8 小时、跨零点统计错天的问题。
+
+### 兼容性
+
+- 100% 向后兼容 `1.2.1`；保留历史实验标签 `v1.3.0-1` / `v1.3.0-2` 不变。回滚可执行 `git checkout v1.2.1` 或重装 `@nestim/koishi-plugin-qqgm-webui@1.2.1`。
+
+### 测试
+
+- 全量 `npm test` 31/31 通过。
+
 ## 1.3.0-2（实验预发布）
 
 ### 新增与修复（refs #20）
