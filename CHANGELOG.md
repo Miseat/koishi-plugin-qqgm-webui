@@ -1,5 +1,16 @@
 # 更新日志
 
+## 1.2.3-1（实验预发布）
+
+> 实验分支 `exp/v1.2.3` 第一次服务器验收版本（refs #21），未发布 npm、未合并 `main`；可按 tag `v1.2.3-1` 回滚。
+
+### 新增与修复（refs #21）
+- **分群配置页改为动态 Schema 归类（`lib/main-schema.js`、`public/app.js`）**：
+  - 后端新增 `inferGroupRuleSection(key, topGroupTitle)`，为 `groupRules.itemFields` 自动标记 `section`（`ai` / `words` / `moderation` / `join` / `blacklist` / `other`），优先继承主插件顶层 Schema 分组名并辅以语义前缀规则与 `other` 兜底；
+  - 前端移除 `GROUP_FUNCTIONS.keys` 静态白名单过滤，按 `field.section` 动态归类与计数，仅在存在未知新字段时显示「其他」页签，彻底解决新增分群字段（如 `aiBurstEnabled`、`aiDailyGroupTokenLimit`）被静默隐藏的问题。
+- **适配主插件重组后的配置分组图标（`public/app.js`）**：
+  - 在 `MAIN_GROUP_ICONS` 补齐「娱乐与互动」及 5 个 AI 子分组（`AI 模型与人设`、`AI 触发与冷却`、`AI 攒批与话题`、`AI 上下文与识图`、`AI 联网与读网页`）的导航图标，同时保留旧分组名兼容。
+
 ## 1.2.2
 
 正式版（收口实验版 `1.3.0-1 ~ 1.3.0-2` 与 Alpine 时区修复，按小版本发布为 `1.2.2`，closes #19, closes #20）。

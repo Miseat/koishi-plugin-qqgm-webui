@@ -588,8 +588,44 @@ test('chat-style 旧 amount 在读取时换算成 probability', () => {
 test('主插件 Schema 分组可读，供图标化导航使用', async () => {
   const { data } = await getJson('/qqgm/api/config/main');
   assert.equal(data.available, true);
-  assert.ok(data.groups.length >= 8);
+  assert.equal(data.groups.length, 14);
   assert.ok(data.groups.every((group) => typeof group.title === 'string' && group.fields.length));
+
+  const byTitle = new Map(data.groups.map((group) => [group.title, group]));
+  const base = byTitle.get('基础设置');
+  assert.ok(base, '应包含基础设置');
+  assert.equal(base.fields.length, 15);
+  assert.ok(base.fields.some((f) => f.key === 'enableJoinRequestReview'));
+  assert.ok(base.fields.some((f) => f.key === 'joinRequestReviewTtlMinutes'));
+  assert.ok(base.fields.some((f) => f.key === 'pendingJoinFileName'));
+
+  const fun = byTitle.get('娱乐与互动');
+  assert.ok(fun, '应合并为娱乐与互动');
+  assert.equal(fun.fields.length, 12);
+  assert.ok(fun.fields.some((f) => f.key === 'enableFunInteractionTools'));
+  assert.ok(fun.fields.some((f) => f.key === 'enableRepeater'));
+  assert.equal(byTitle.has('娱乐设置'), false);
+  assert.equal(byTitle.has('群聊互动'), false);
+
+  const aiTitles = ['AI 模型与人设', 'AI 触发与冷却', 'AI 攒批与话题', 'AI 上下文与识图', 'AI 联网与读网页'];
+  const aiTotal = aiTitles.reduce((sum, title) => sum + (byTitle.get(title)?.fields.length || 0), 0);
+  assert.equal(aiTotal, 65);
+  assert.ok(byTitle.get('AI 攒批与话题').fields.some((f) => f.key === 'aiBurstEnabled'));
+  assert.equal(byTitle.has('AI 回复'), false);
+
+  const groupRules = data.groups.flatMap((g) => g.fields).find((f) => f.key === 'groupRules');
+  assert.ok(groupRules && Array.isArray(groupRules.itemFields));
+  const sectionOf = (key) => groupRules.itemFields.find((item) => item.key === key)?.section;
+  assert.equal(sectionOf('aiBurstEnabled'), 'ai');
+  assert.equal(sectionOf('aiDailyGroupTokenLimit'), 'ai');
+  assert.equal(sectionOf('aiModerationEnabled'), 'moderation');
+  assert.equal(sectionOf('dryRun'), 'moderation');
+  assert.equal(sectionOf('bannedWords'), 'words');
+  assert.equal(sectionOf('enableJoinRequestReview'), 'join');
+  assert.equal(sectionOf('blacklistEnabled'), 'blacklist');
+
+  const { inferGroupRuleSection } = requireMain(path.join(WEBUI, 'lib', 'main-schema.js'));
+  assert.equal(inferGroupRuleSection('brandNewExperimentalFlag', '未定义新分组'), 'other');
 });
 
 test('记忆库分页与分类筛选', async () => {
