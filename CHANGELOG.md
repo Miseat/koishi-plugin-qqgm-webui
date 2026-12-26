@@ -1,5 +1,52 @@
 # 更新日志
 
+## 1.2.2
+
+正式版（收口实验版 `1.3.0-1 ~ 1.3.0-2` 与 Alpine 时区修复，按小版本发布为 `1.2.2`，closes #19, closes #20）。
+
+### 新增与修复
+
+- **配置保存自动热重载与右上角一键重载（closes #19）**：
+  - 新增 `lib/reload.js`：写入 `koishi.yml` 后直接从磁盘读取最新插件配置（不调用会丢失注释的 `loader.readConfig()`），同步更新 `loader.config.plugins[instanceKey]` 并调用 `loader.reload(loader.entry, instanceKey, nextConfig)` 热重载生效；
+  - 接入 `POST /api/config/main`、`POST /api/config/plugin`、`POST /api/config/memory`、`POST /api/agent/policies/rollback`、`POST /api/memory/migrate`；修改 WebUI 自身配置时延迟 150ms 热重载，避免中断当前响应；
+  - 新增 `POST /api/reload`（需 token 鉴权，跳过 WebUI 自身），右上角 `⟳` 按钮升级为一键重载配置并刷新页面。
+- **监控页日历范围查看/导出、每日金额明细与趋势图对齐（closes #20）**：
+  - `GET /api/monitor`、`GET /api/monitor/trend`、`GET /api/monitor/export` 支持 `startDate` / `endDate`（`YYYY-MM-DD`）与 `groupId` 过滤；新增「导出今日」与「导出选定范围」CSV（保留 7 天 / 30 天快捷导出）及「每日金额与 Token 消耗」明细表格；
+  - 总览与监控页趋势图统一采用 SVG 内嵌 X 轴与对齐参考线，彻底消除日期与数据点错位，并叠加橙金色「金额 (¥)」曲线与悬停浮层；
+  - 修复精简容器（Alpine 未装 `tzdata`）下 SQLite `'localtime'` 静默回退 UTC 导致与 Node `TZ=Asia/Shanghai` 相差 8 小时、跨零点统计错天的问题。
+
+### 兼容性
+
+- 100% 向后兼容 `1.2.1`；保留历史实验标签 `v1.3.0-1` / `v1.3.0-2` 不变。回滚可执行 `git checkout v1.2.1` 或重装 `@nestim/koishi-plugin-qqgm-webui@1.2.1`。
+
+### 测试
+
+- 全量 `npm test` 31/31 通过。
+
+## 1.3.0-2（实验预发布）
+
+### 新增与修复（refs #20）
+
+- **监控页日历自定义日期范围查看与导出（`lib/data.js`、`index.js`、`public/`）**：
+  - `GET /api/monitor`、`GET /api/monitor/trend`、`GET /api/monitor/export` 均支持 `startDate` / `endDate`（`YYYY-MM-DD`）与 `groupId` 过滤；保留「今日 / 7 天 / 30 天」快速查看与快捷导出，新增「导出今日」与「导出选定范围」CSV 按钮（文件名带日期区间）。
+  - 监控页新增「每日金额与 Token 消耗」明细表格，展示选定范围内每一天的调用、输入/输出/缓存/推理 Token 与费用（¥）。
+- **趋势曲线图严格对齐与金额曲线**：
+  - 总览页与监控页共用同一套 SVG 坐标与内嵌 X 轴刻度标签，彻底消除日期标签与数据点错位问题，并新增垂直对齐参考线与悬停数值提示。
+  - 趋势图叠加橙金色「金额 (¥)」曲线（当存在费用数据时显示并在图例标注），`monitorTrend` 同步返回每日 `cost` 与 `hasCost`。
+  - 修复精简容器（Alpine 未装 `tzdata`）下 SQLite `'localtime'` 静默回退 UTC 导致与 Node `TZ=Asia/Shanghai` 相差 8 小时、跨零点统计错天的问题。
+
+## 1.3.0-1（实验预发布）
+
+### 新增与修复（refs #19）
+
+- **配置保存自动热重载（`lib/reload.js`）**：
+  - 写完 `koishi.yml` 后直接从磁盘读取最新插件配置（不调用会丢失注释的 `loader.readConfig()`），同步更新 `loader.config.plugins[instanceKey]` 并调用 `loader.reload(loader.entry, instanceKey, nextConfig)` 热重载生效；
+  - 接入 `POST /api/config/main`、`POST /api/config/plugin`、`POST /api/config/memory`、`POST /api/agent/policies/rollback`、`POST /api/memory/migrate`；修改 WebUI 自身配置时延迟 150ms 热重载，避免中断当前 HTTP 响应；
+  - 无 `ctx.loader` 的旧/测试环境保持向后兼容，返回 `reloaded: false, restartRequired: true`。
+- **右上角 `⟳` 按钮升级为一键重载配置并刷新页面**：
+  - 新增 `POST /api/reload` 接口（需要 token 鉴权），默认热重载全部 QQGM 相关插件（跳过 `qqgm-webui` 自身）；
+  - 前端保存提示根据后端返回的 `reloaded` / `deferredInstances` / `reloadError` 动态显示「已热重载生效」或回退提示。
+
 ## 1.2.1
 
 正式版：新增对全家桶元包 `koishi-plugin-qq-chat-agent` 的完整向后兼容支持（closes #18）。

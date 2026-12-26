@@ -356,38 +356,135 @@ function smoothPath(points) {
   return d;
 }
 
-function renderTrend(points, days) {
-  const svg = $('#trendChart');
-  const axis = $('#trendAxis');
-  const sub = $('#trendSub');
-  if (!svg || !points.length) return;
-  const W = 720;
-  const H = 210;
-  const top = 24;
-  const bottom = 26;
-  const maxCalls = Math.max(1, ...points.map((p) => p.calls));
-  const maxTokens = Math.max(1, ...points.map((p) => p.tokens));
-  const xOf = (i) => (points.length === 1 ? W / 2 : (i * W) / (points.length - 1));
-  const yOf = (value, max) => H - bottom - (value / max) * (H - top - bottom);
-  const callPts = points.map((p, i) => ({ x: xOf(i), y: yOf(p.calls, maxCalls) }));
-  const tokenPts = points.map((p, i) => ({ x: xOf(i), y: yOf(p.tokens, maxTokens) }));
-  const callD = smoothPath(callPts);
-  const areaD = `${callD} L${W} ${H - bottom} L0 ${H - bottom} Z`;
-  const dots = days <= 7
-    ? callPts.map((p) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3"/>`).join('')
-    : '';
-  svg.innerHTML = `<defs><linearGradient id="g1" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#5b8def" stop-opacity=".22"/><stop offset="1" stop-color="#5b8def" stop-opacity="0"/></linearGradient></defs>
-    <g class="grid-lines"><line x1="0" y1="40" x2="720" y2="40"/><line x1="0" y1="90" x2="720" y2="90"/><line x1="0" y1="140" x2="720" y2="140"/><line x1="0" y1="190" x2="720" y2="190"/></g>
-    <path class="area" d="${areaD}"/>
-    <path class="line blue" d="${callD}"/>
-    <path class="line cyan dashed" d="${smoothPath(tokenPts)}"/>
-    <g class="dots">${dots}</g>`;
-  if (axis) {
-    const every = points.length <= 8 ? 1 : Math.ceil(points.length / 7);
-    axis.style.gridTemplateColumns = `repeat(${points.length}, 1fr)`;
-    axis.innerHTML = points.map((p, i) => `<span>${i % every === 0 || i === points.length - 1 ? escHtml(p.label) : ''}</span>`).join('');
+function localDateStr(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function fmtCost(value, digits = 4) {
+  const n = Number(value) || 0;
+  if (n <= 0) return '¥0.00';
+  if (n >= 1) return `¥${n.toFixed(2)}`;
+  if (n >= 0.01) return `¥${n.toFixed(3)}`;
+  return `¥${n.toFixed(digits)}`;
+}
+
+function renderTrendChart(svg, axis, sub, legend, tooltip, data, fallbackDays) {
+  const points = Array.isArray(data?.points) ? data.points : [];
+  if (!svg) return;
+  if (!points.length) {
+    svg.innerHTML = '<text x="360" y="110" text-anchor="middle" class="axis-label">暂无趋势数据</text>';
+    if (axis) { axis.innerHTML = ''; axis.hidden = true; }
+    return;
   }
-  if (sub) sub.textContent = `最近 ${days} 天 · 调用次数 / token`;
+  const hasCost = Boolean(data?.hasCost) || points.some((p) => Number(p.cost) > 0);
+  const W = 720;
+  const H = 220;
+  const padL = 28;
+  const padR = 28;
+  const top = 22;
+  const bottom = 30;
+  const plotW = W - padL - padR;
+  const maxCalls = Math.max(1, ...points.map((p) => Number(p.calls) || 0));
+  const maxTokens = Math.max(1, ...points.map((p) => Number(p.tokens) || 0));
+  const maxCost = Math.max(0.0001, ...points.map((p) => Number(p.cost) || 0));
+  const xOf = (i) => (points.length === 1 ? W / 2 : padL + (i * plotW) / (points.length - 1));
+  const yOf = (value, max) => H - bottom - (value / max) * (H - top - bottom);
+  const callPts = points.map((p, i) => ({ x: xOf(i), y: yOf(Number(p.calls) || 0, maxCalls) }));
+  const tokenPts = points.map((p, i) => ({ x: xOf(i), y: yOf(Number(p.tokens) || 0, maxTokens) }));
+  const costPts = hasCost ? points.map((p, i) => ({ x: xOf(i), y: yOf(Number(p.cost) || 0, maxCost) })) : [];
+  const baseY = H - bottom;
+  const callD = points.length === 1 ? '' : smoothPath(callPts);
+  const areaD = points.length === 1
+    ? ''
+    : `${callD} L${callPts[callPts.length - 1].x.toFixed(1)} ${baseY} L${callPts[0].x.toFixed(1)} ${baseY} Z`;
+
+  const step = points.length <= 8 ? 1 : Math.ceil(points.length / 7);
+  const tickIndices = [];
+  for (let i = 0; i < points.length; i += 1) {
+    if (i === 0 || i === points.length - 1 || i % step === 0) {
+      if (tickIndices.length && i === points.length - 1 && i - tickIndices[tickIndices.length - 1] < Math.max(1, Math.floor(step / 2))) {
+        tickIndices[tickIndices.length - 1] = i;
+      } else {
+        tickIndices.push(i);
+      }
+    }
+  }
+  const guides = tickIndices.map((i) => `<line class="guide-line" x1="${xOf(i).toFixed(1)}" y1="${top}" x2="${xOf(i).toFixed(1)}" y2="${baseY}"/>`).join('');
+  const labels = tickIndices.map((i) => `<text class="axis-label" x="${xOf(i).toFixed(1)}" y="${H - 8}" text-anchor="middle">${escHtml(points[i].label || String(points[i].date || '').slice(5))}</text>`).join('');
+
+  const showAllDots = points.length <= 14;
+  const callDots = (showAllDots ? callPts : callPts.filter((_, i) => tickIndices.includes(i)))
+    .map((p) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3"/>`).join('');
+  const costDots = hasCost
+    ? (showAllDots ? costPts : costPts.filter((_, i) => tickIndices.includes(i)))
+      .map((p) => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2.6"/>`).join('')
+    : '';
+  const hitDots = points.map((p, i) => {
+    const cx = xOf(i).toFixed(1);
+    const cy = callPts[i].y.toFixed(1);
+    const tokK = ((Number(p.tokens) || 0) / 1000).toFixed(1);
+    const costStr = fmtCost(p.cost);
+    const tipText = `${p.date} · 调用 ${p.calls} 次 · Token ${tokK}k · ${costStr}`;
+    return `<circle class="hit-dot" cx="${cx}" cy="${cy}" r="11" data-idx="${i}"><title>${escHtml(tipText)}</title></circle>`;
+  }).join('');
+
+  const gradId = `g_${svg.id || 'trend'}`;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.removeAttribute('preserveAspectRatio');
+  svg.innerHTML = `<defs><linearGradient id="${gradId}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#5b8def" stop-opacity=".22"/><stop offset="1" stop-color="#5b8def" stop-opacity="0"/></linearGradient></defs>
+    <g class="grid-lines"><line x1="${padL}" y1="36" x2="${W - padR}" y2="36"/><line x1="${padL}" y1="88" x2="${W - padR}" y2="88"/><line x1="${padL}" y1="140" x2="${W - padR}" y2="140"/><line x1="${padL}" y1="${baseY}" x2="${W - padR}" y2="${baseY}"/></g>
+    <g class="guides">${guides}</g>
+    ${areaD ? `<path class="area" style="fill:url(#${gradId})" d="${areaD}"/>` : ''}
+    ${callD ? `<path class="line blue" d="${callD}"/>` : ''}
+    ${points.length > 1 ? `<path class="line cyan dashed" d="${smoothPath(tokenPts)}"/>` : ''}
+    ${hasCost && points.length > 1 ? `<path class="line amber" d="${smoothPath(costPts)}"/>` : ''}
+    <g class="dots">${callDots}</g>
+    ${costDots ? `<g class="dots amber">${costDots}</g>` : ''}
+    <g class="axis-labels">${labels}</g>
+    <g class="hit-layer">${hitDots}</g>`;
+
+  if (axis) {
+    axis.innerHTML = '';
+    axis.hidden = true;
+  }
+  if (legend) {
+    legend.innerHTML = `<span><i class="dot blue"></i>调用</span><span><i class="dot cyan"></i>token</span>${hasCost ? '<span><i class="dot amber"></i>金额 (¥)</span>' : ''}`;
+  }
+  if (sub) {
+    const startDate = data?.startDate || points[0]?.date || '';
+    const endDate = data?.endDate || points[points.length - 1]?.date || '';
+    const span = Number(data?.days) || fallbackDays || points.length;
+    sub.textContent = `${startDate && endDate ? `${startDate} 至 ${endDate}` : `最近 ${span} 天`} · ${span} 天 · 调用 / token${hasCost ? ' / 金额' : ''}`;
+  }
+  if (tooltip) {
+    tooltip.hidden = true;
+    svg.querySelectorAll('.hit-dot').forEach((el) => {
+      el.addEventListener('mouseenter', () => {
+        const idx = Number(el.getAttribute('data-idx'));
+        const p = points[idx];
+        if (!p) return;
+        const pctX = (xOf(idx) / W) * 100;
+        const pctY = (callPts[idx].y / H) * 100;
+        const tokK = ((Number(p.tokens) || 0) / 1000).toFixed(1);
+        const pK = ((Number(p.prompt_tokens) || 0) / 1000).toFixed(1);
+        const cK = ((Number(p.completion_tokens) || 0) / 1000).toFixed(1);
+        const cacheK = ((Number(p.cache_tokens) || 0) / 1000).toFixed(1);
+        tooltip.innerHTML = `<b>${escHtml(p.date)}</b><br/>调用 ${Number(p.calls) || 0} 次 · Token ${tokK}k（入 ${pK}k / 出 ${cK}k / 缓 ${cacheK}k）${hasCost ? `<br/>费用 ${escHtml(fmtCost(p.cost))}` : ''}`;
+        tooltip.style.left = `${Math.max(14, Math.min(86, pctX))}%`;
+        tooltip.style.top = `${Math.max(18, pctY)}%`;
+        tooltip.hidden = false;
+      });
+      el.addEventListener('mouseleave', () => { tooltip.hidden = true; });
+    });
+  }
+}
+
+function renderTrend(data, days) {
+  const payload = Array.isArray(data) ? { points: data, days } : data;
+  renderTrendChart($('#trendChart'), $('#trendAxis'), $('#trendSub'), $('#trendLegend'), $('#trendTooltip'), payload, days);
 }
 
 let trendToken = 0;
@@ -397,8 +494,8 @@ async function loadTrend(days) {
     const data = await apiGet(`api/monitor/trend?days=${days}`);
     if (mine !== trendToken) return;
     if (!data || !data.installed || !data.points?.length) return;
-    renderTrend(data.points, Number(data.days) || days);
-  } catch { /* 保留示例曲线 */ }
+    renderTrend(data, Number(data.days) || days);
+  } catch { /* 保留当前曲线 */ }
 }
 
 $('#trendRange')?.addEventListener('change', (event) => {
@@ -420,6 +517,21 @@ function latencyText(part) {
   return `${fmtDuration(part.p50)} / ${fmtDuration(part.p95)} / ${fmtDuration(part.p99)}`;
 }
 
+const monitorState = {
+  days: 1,
+  startDate: '',
+  endDate: '',
+  custom: false,
+  groupId: '',
+};
+
+function syncMonitorDateInputs(startDate, endDate) {
+  const startEl = $('#monitorStartDate');
+  const endEl = $('#monitorEndDate');
+  if (startEl && startDate) startEl.value = startDate;
+  if (endEl && endDate) endEl.value = endDate;
+}
+
 function renderMonitor(data, days) {
   const calls = data.calls || {};
   const total = Number(calls.calls) || 0;
@@ -429,13 +541,20 @@ function renderMonitor(data, days) {
   const cacheTokens = Number(calls.cache) || 0;
   const tokens = promptTokens + completionTokens;
   const activeGroup = String(data.groupId || '').trim();
-  const label = `${days === 1 ? '今日' : `最近 ${days} 天`}${activeGroup ? ` · 群 ${activeGroup}` : ''}`;
+  const rangeInfo = data.range || null;
+  if (rangeInfo?.startDate && rangeInfo?.endDate) {
+    syncMonitorDateInputs(rangeInfo.startDate, rangeInfo.endDate);
+  }
+  const rangeText = rangeInfo?.custom
+    ? (rangeInfo.startDate === rangeInfo.endDate ? rangeInfo.startDate : `${rangeInfo.startDate} ~ ${rangeInfo.endDate}`)
+    : (days === 1 ? '今日' : `最近 ${days} 天`);
+  const label = `${rangeText}${activeGroup ? ` · 群 ${activeGroup}` : ''}`;
   const rangeLabel = $('#monitorRangeLabel');
   if (rangeLabel) rangeLabel.textContent = label;
   const callsEl = $('#monitorCalls');
   if (callsEl) callsEl.textContent = String(total);
   const tokensEl = $('#monitorTokens');
-  if (tokensEl) tokensEl.textContent = `Token ${(tokens / 1000).toFixed(1)}k · ${calls.cost ? `成本 ¥${Number(calls.cost).toFixed(2)}` : '成本未配置'}`;
+  if (tokensEl) tokensEl.textContent = `Token ${(tokens / 1000).toFixed(1)}k · ${calls.cost > 0 ? `成本 ${fmtCost(calls.cost)}` : '成本未配置'}`;
   const rate = total ? ((fail / total) * 100).toFixed(1) : '0.0';
   const rateEl = $('#monitorFailRate');
   if (rateEl) rateEl.textContent = `${rate}%`;
@@ -455,7 +574,7 @@ function renderMonitor(data, days) {
   if (cacheHintEl) cacheHintEl.textContent = activeGroup ? `群 ${activeGroup}` : '全群均值';
 
   const costEl = $('#monitorCost');
-  if (costEl) costEl.textContent = calls.cost ? `¥${Number(calls.cost).toFixed(2)}` : '—';
+  if (costEl) costEl.textContent = calls.cost > 0 ? fmtCost(calls.cost) : '—';
   const balanceEl = $('#monitorBalance');
   if (balanceEl) {
     const tokenText = `入 ${(promptTokens / 1000).toFixed(1)}k / 出 ${(completionTokens / 1000).toFixed(1)}k`;
@@ -463,6 +582,23 @@ function renderMonitor(data, days) {
       ? `余额 ${data.balance.currency === 'CNY' || !data.balance.currency ? '¥' : ''}${Number(data.balance.total || 0).toFixed(2)}`
       : '余额未识别';
     balanceEl.textContent = `${tokenText} · ${balanceText}`;
+  }
+
+  const dailyRows = Array.isArray(data.dailyBreakdown) ? data.dailyBreakdown : [];
+  const dailyCount = $('#monitorDailyCount');
+  if (dailyCount) dailyCount.textContent = `${dailyRows.length} 天`;
+  const dailySub = $('#monitorDailySub');
+  if (dailySub) dailySub.textContent = `${rangeText}${activeGroup ? ` · 群 ${activeGroup}` : ''} · 每日费用与 Token 汇总`;
+  const dailyBody = $('#monitorDailyBody');
+  if (dailyBody) {
+    dailyBody.innerHTML = dailyRows.length ? dailyRows.map((row) => {
+      const pTok = Number(row.prompt_tokens) || 0;
+      const cTok = Number(row.completion_tokens) || 0;
+      const cacheTok = Number(row.cache_tokens) || 0;
+      const rTok = Number(row.reasoning_tokens) || 0;
+      const hitPct = pTok > 0 ? `${Math.min(100, (cacheTok / pTok) * 100).toFixed(1)}%` : '0.0%';
+      return `<tr><td><code>${escHtml(row.day)}</code></td><td>${Number(row.calls) || 0}</td><td>${(pTok / 1000).toFixed(1)}k</td><td>${(cTok / 1000).toFixed(1)}k</td><td>${(cacheTok / 1000).toFixed(1)}k <small class="muted">(${hitPct})</small></td><td>${(rTok / 1000).toFixed(1)}k</td><td><b>${escHtml(fmtCost(row.cost))}</b></td></tr>`;
+    }).join('') : '<tr><td colspan="7">所选日期范围暂无数据</td></tr>';
   }
 
   const groups = data.groups || [];
@@ -502,7 +638,7 @@ function renderMonitor(data, days) {
         const gid = row.getAttribute('data-monitor-group') || '';
         const next = activeGroup === gid ? '' : gid;
         if (groupSelect) groupSelect.value = next;
-        initMonitor(days, next);
+        initMonitor(monitorState.custom ? undefined : monitorState.days, next, monitorState.custom ? { startDate: monitorState.startDate, endDate: monitorState.endDate } : null);
       });
     });
   }
@@ -573,25 +709,98 @@ function renderMonitor(data, days) {
   }
 }
 
-async function initMonitor(days, groupId) {
-  const range = days || Number($('#monitorRange')?.value) || 1;
-  const gid = groupId !== undefined ? String(groupId || '').trim() : String($('#monitorGroup')?.value || '').trim();
-  const qs = new URLSearchParams({ days: String(range) });
+async function initMonitor(days, groupId, customRange) {
+  let range = days;
+  let gid = groupId !== undefined ? String(groupId || '').trim() : String($('#monitorGroup')?.value || monitorState.groupId || '').trim();
+  let useCustom = monitorState.custom;
+  let startDate = monitorState.startDate;
+  let endDate = monitorState.endDate;
+
+  if (customRange && (customRange.startDate || customRange.endDate)) {
+    useCustom = true;
+    startDate = customRange.startDate || customRange.endDate;
+    endDate = customRange.endDate || customRange.startDate;
+  } else if (days != null) {
+    useCustom = false;
+    range = Number(days) || 1;
+    const end = new Date();
+    const start = new Date(end.getFullYear(), end.getMonth(), end.getDate() - (range - 1));
+    startDate = localDateStr(start);
+    endDate = localDateStr(end);
+  } else if (!useCustom) {
+    range = Number($('#monitorRange')?.value) || monitorState.days || 1;
+  }
+
+  monitorState.groupId = gid;
+  monitorState.custom = useCustom;
+  monitorState.startDate = startDate;
+  monitorState.endDate = endDate;
+  if (!useCustom && range) monitorState.days = range;
+
+  const qs = new URLSearchParams();
+  if (useCustom && startDate && endDate) {
+    qs.set('startDate', startDate);
+    qs.set('endDate', endDate);
+  } else {
+    qs.set('days', String(range || 1));
+  }
   if (gid) qs.set('groupId', gid);
+
+  const trendQs = new URLSearchParams(qs.toString());
+  if (!useCustom && (Number(range) || 1) === 1) {
+    trendQs.set('days', '7');
+  }
+
   try {
-    const data = await apiGet(`api/monitor?${qs.toString()}`);
+    const [data, trend] = await Promise.all([
+      apiGet(`api/monitor?${qs.toString()}`),
+      apiGet(`api/monitor/trend?${trendQs.toString()}`).catch(() => null),
+    ]);
     if (!data || !data.installed) {
       showToast('安装并启用 qqgm-monitor 后才有数据');
       return;
     }
-    renderMonitor(data, range);
+    renderMonitor(data, Number(data.days) || range || 1);
+    if (trend && trend.installed) {
+      renderTrendChart(
+        $('#monitorTrendChart'),
+        $('#monitorTrendAxis'),
+        $('#monitorTrendSub'),
+        $('#monitorTrendLegend'),
+        $('#monitorTrendTooltip'),
+        trend,
+        Number(trend.days) || 7,
+      );
+    }
   } catch (error) {
     showToast(`监控数据读取失败：${String(error.message || error)}`);
   }
 }
 
-$('#monitorRange')?.addEventListener('change', (event) => initMonitor(Number(event.target.value) || 1));
-$('#monitorGroup')?.addEventListener('change', (event) => initMonitor(Number($('#monitorRange')?.value) || 1, event.target.value));
+$('#monitorRange')?.addEventListener('change', (event) => {
+  initMonitor(Number(event.target.value) || 1, undefined, null);
+});
+$('#monitorGroup')?.addEventListener('change', (event) => {
+  if (monitorState.custom) {
+    initMonitor(undefined, event.target.value, { startDate: monitorState.startDate, endDate: monitorState.endDate });
+  } else {
+    initMonitor(Number($('#monitorRange')?.value) || monitorState.days || 1, event.target.value);
+  }
+});
+
+function applyMonitorCustomDates() {
+  const startDate = String($('#monitorStartDate')?.value || '').trim();
+  const endDate = String($('#monitorEndDate')?.value || '').trim();
+  if (!startDate && !endDate) {
+    showToast('请先选择开始或结束日期');
+    return;
+  }
+  initMonitor(undefined, undefined, { startDate: startDate || endDate, endDate: endDate || startDate });
+}
+
+$('#monitorApplyDates')?.addEventListener('click', applyMonitorCustomDates);
+$('#monitorStartDate')?.addEventListener('change', applyMonitorCustomDates);
+$('#monitorEndDate')?.addEventListener('change', applyMonitorCustomDates);
 
 $('#monitorSearch')?.addEventListener('input', (event) => {
   const q = String(event.target.value || '').trim().toLowerCase();
@@ -601,25 +810,57 @@ $('#monitorSearch')?.addEventListener('input', (event) => {
   });
 });
 
-async function downloadMonitorCsv(days) {
-  const res = await fetch(apiPath(`api/monitor/export?days=${days}&format=csv`), { cache: 'no-store' });
+async function downloadMonitorCsv(options = {}) {
+  const qs = new URLSearchParams({ format: 'csv' });
+  const groupId = String($('#monitorGroup')?.value || monitorState.groupId || '').trim();
+  if (groupId) qs.set('groupId', groupId);
+  let label = '';
+  let filename = '';
+  if (options.startDate || options.endDate) {
+    const start = options.startDate || options.endDate;
+    const end = options.endDate || options.startDate;
+    qs.set('startDate', start);
+    qs.set('endDate', end);
+    label = start === end ? start : `${start} 至 ${end}`;
+    filename = `qqgm-monitor-${start}_${end}${groupId ? `-${groupId}` : ''}.csv`;
+  } else {
+    const days = Number(options.days) || 7;
+    qs.set('days', String(days));
+    label = days === 1 ? '今日' : `最近 ${days} 天`;
+    filename = `qqgm-monitor-${days}d-${localDateStr()}${groupId ? `-${groupId}` : ''}.csv`;
+  }
+  const res = await fetch(apiPath(`api/monitor/export?${qs.toString()}`), { cache: 'no-store' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const blob = await res.blob();
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  const stamp = new Date().toISOString().slice(0, 10);
-  a.download = `qqgm-monitor-${days}d-${stamp}.csv`;
+  a.download = filename;
   a.click();
   URL.revokeObjectURL(a.href);
-  showToast(`已导出最近 ${days} 天监控数据`);
+  showToast(`已导出 ${label} 监控数据`);
 }
 
+$('#monitorExport1')?.addEventListener('click', () => {
+  downloadMonitorCsv({ days: 1 }).catch((error) => showToast(`导出失败：${String(error.message || error)}`));
+});
+
 $('#monitorExport7')?.addEventListener('click', () => {
-  downloadMonitorCsv(7).catch((error) => showToast(`导出失败：${String(error.message || error)}`));
+  downloadMonitorCsv({ days: 7 }).catch((error) => showToast(`导出失败：${String(error.message || error)}`));
 });
 
 $('#monitorExport30')?.addEventListener('click', () => {
-  downloadMonitorCsv(30).catch((error) => showToast(`导出失败：${String(error.message || error)}`));
+  downloadMonitorCsv({ days: 30 }).catch((error) => showToast(`导出失败：${String(error.message || error)}`));
+});
+
+$('#monitorExportCustom')?.addEventListener('click', () => {
+  const startDate = String($('#monitorStartDate')?.value || '').trim();
+  const endDate = String($('#monitorEndDate')?.value || '').trim();
+  if (!startDate && !endDate) {
+    showToast('请先在日历中选择开始或结束日期');
+    return;
+  }
+  downloadMonitorCsv({ startDate: startDate || endDate, endDate: endDate || startDate })
+    .catch((error) => showToast(`导出失败：${String(error.message || error)}`));
 });
 
 // ---------------------------------------------------------------- 记忆库
@@ -999,6 +1240,16 @@ $('#migrateMemory')?.addEventListener('click', async () => {
   }
 });
 
+function saveResultToast(data, prefix = '已保存') {
+  if (data && (data.reloaded || (Array.isArray(data.deferredInstances) && data.deferredInstances.length))) {
+    return `${prefix}并已热重载生效`;
+  }
+  if (data && data.reloadError) {
+    return `${prefix}，热重载失败（${data.reloadError}），请重启 Koishi`;
+  }
+  return `${prefix}，重启 Koishi 后生效`;
+}
+
 $('#switchSqlite')?.addEventListener('click', async () => {
   const sqliteTotal = memoryState?.sqliteTotal || 0;
   if (!sqliteTotal) {
@@ -1009,8 +1260,8 @@ $('#switchSqlite')?.addEventListener('click', async () => {
   const extra = mdTotal ? `\n\n注意：还有 ${mdTotal} 条 MD 未确认迁移，切换后主插件只读 SQLite。` : '';
   if (!confirm(`切换主插件记忆后端到 sqlite？${extra}\n\n会先备份 koishi.yml，重启后生效。`)) return;
   try {
-    await apiPost('api/memory/config', { backend: 'sqlite' });
-    showToast('已切换，重启 Koishi 后生效');
+    const data = await apiPost('api/memory/config', { backend: 'sqlite' });
+    showToast(saveResultToast(data, '已切换'));
     setTimeout(() => location.reload(), 1600);
   } catch (error) {
     showToast(`切换失败：${String(error.message || error)}`);
@@ -1020,8 +1271,8 @@ $('#switchSqlite')?.addEventListener('click', async () => {
 $('#switchMd')?.addEventListener('click', async () => {
   if (!confirm('把主插件记忆后端切回 md？SQLite 数据不会删除，可随时切回。')) return;
   try {
-    await apiPost('api/memory/config', { backend: 'md' });
-    showToast('已切回 md，重启后生效');
+    const data = await apiPost('api/memory/config', { backend: 'md' });
+    showToast(saveResultToast(data, '已切回 md'));
     setTimeout(() => location.reload(), 1500);
   } catch (error) {
     showToast(`切换失败：${String(error.message || error)}`);
@@ -1248,8 +1499,8 @@ async function saveGroupConfig() {
   }
   groupConfig.rules = groupConfig.rules.filter((entry) => groupConfigHasValue(entry));
   try {
-    await apiPost('api/config/main', { values: { groupRules: groupConfig.rules } });
-    showToast('已保存，重启 Koishi 后生效');
+    const data = await apiPost('api/config/main', { values: { groupRules: groupConfig.rules } });
+    showToast(saveResultToast(data, '已保存'));
     renderGroupConfig();
   } catch (error) {
     showToast(`保存失败：${String(error.message || error)}`);
@@ -1541,7 +1792,7 @@ function renderMainGroup(index) {
         <div class="schema-field-control">${control}</div>
       </div>`;
     }).join('')
-    + '<div class="form-foot"><span>保存只改本组字段；写前备份 koishi.yml，重启后生效</span></div>';
+    + '<div class="form-foot"><span>保存只改本组字段；写前备份 koishi.yml 并自动热重载生效</span></div>';
   const save = $('#saveMainSchemaGroup');
   if (save) save.onclick = () => saveMainGroup(group);
 
@@ -1635,7 +1886,7 @@ async function saveMainGroup(group) {
       } else values[field.key] = input.value;
     }
     const data = await apiPost('api/config/main', { values });
-    showToast(`已保存 ${data.keys.length} 项，重启 Koishi 后生效`);
+    showToast(saveResultToast(data, `已保存 ${data.keys.length} 项`));
   } catch (error) {
     showToast(`保存失败：${String(error.message || error)}`);
   }
@@ -2400,13 +2651,13 @@ async function savePluginConfig(info) {
   }
   try {
     const data = await apiPost('api/config/plugin', { name: info.name, values });
-    showToast(`已保存 ${data.keys.length} 项，重启 Koishi 后生效`);
+    showToast(saveResultToast(data, `已保存 ${data.keys.length} 项`));
     if (info.name === '@nestim/koishi-plugin-qqgm-memory') {
       updateMemorySyncNote();
       initMemoryData();
     }
     if (info.name === '@nestim/koishi-plugin-qqgm-webui' && Object.prototype.hasOwnProperty.call(values, 'token')) {
-      showToast('令牌已保存：重启后请用新令牌访问当前地址');
+      showToast(data.deferredInstances?.length ? '令牌已保存，热重载后请用新令牌访问当前地址' : '令牌已保存：重启后请用新令牌访问当前地址');
     }
     refreshStatus();
   } catch (error) {
@@ -2509,7 +2760,29 @@ if (memorySearch) {
 
 $('#memoryBackend')?.addEventListener('click', () => showToast('可在左侧 qqgm-memory 里切换主插件后端'));
 
-$('#refreshData')?.addEventListener('click', () => location.reload());
+$('#refreshData')?.addEventListener('click', async (event) => {
+  const btn = event.currentTarget;
+  if (btn && btn.disabled) return;
+  if (btn) btn.disabled = true;
+  showToast('正在重载 Bot 配置…');
+  try {
+    const res = await apiPost('api/reload', {});
+    if (res && res.ok) {
+      const count = Array.isArray(res.reloaded) ? res.reloaded.length : 0;
+      showToast(count > 0 ? `已重载 ${count} 个插件配置，正在刷新页面` : '没有需要重载的插件，正在刷新页面');
+    } else {
+      const reason = (res && res.error)
+        || (Array.isArray(res?.failed) && res.failed.length ? res.failed.map((item) => `${item.instance}: ${item.error}`).join('; ') : '重载失败');
+      showToast(`配置重载失败：${reason}`);
+    }
+  } catch (error) {
+    showToast(`配置重载失败：${String(error.message || error)}`);
+  } finally {
+    refreshActivePageSilently('all');
+    refreshStatus();
+    setTimeout(() => location.reload(), 600);
+  }
+});
 
 $('#exportSnapshot')?.addEventListener('click', async () => {
   try {
