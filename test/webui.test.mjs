@@ -624,8 +624,29 @@ test('主插件 Schema 分组可读，供图标化导航使用', async () => {
   assert.equal(sectionOf('enableJoinRequestReview'), 'join');
   assert.equal(sectionOf('blacklistEnabled'), 'blacklist');
 
-  const { inferGroupRuleSection } = requireMain(path.join(WEBUI, 'lib', 'main-schema.js'));
+  const { inferGroupRuleSection, splitLabelAndDesc } = requireMain(path.join(WEBUI, 'lib', 'main-schema.js'));
   assert.equal(inferGroupRuleSection('brandNewExperimentalFlag', '未定义新分组'), 'other');
+
+  // 标题与说明自动去重拆分
+  const splitBurst = splitLabelAndDesc('aiBurstEnabled', '等说完再回（多句合并）：开启后，群里有人连续发几句时先安静等一会儿。');
+  assert.equal(splitBurst.label, '等说完再回（多句合并）');
+  assert.equal(splitBurst.description, '开启后，群里有人连续发几句时先安静等一会儿。');
+
+  const splitShort = splitLabelAndDesc('flag', '只显示一次。');
+  assert.equal(splitShort.label, '只显示一次');
+  assert.equal(splitShort.description, '');
+
+  const splitUrl = splitLabelAndDesc('endpoint', 'https://api.example.com/v1 接口地址');
+  assert.equal(splitUrl.label, 'endpoint');
+  assert.equal(splitUrl.description, 'https://api.example.com/v1 接口地址');
+
+  const burstGroup = byTitle.get('AI 攒批与话题');
+  const burstField = burstGroup.fields.find((f) => f.key === 'aiBurstEnabled');
+  const decayField = burstGroup.fields.find((f) => f.key === 'aiBurstDecayFactor');
+  assert.equal(burstField.label, '等说完再回（多句合并）');
+  assert.ok(!burstField.description.startsWith(burstField.label));
+  assert.equal(decayField.label, '连续插话的等待缩短比例');
+  assert.ok(!decayField.description.startsWith(decayField.label));
 });
 
 test('记忆库分页与分类筛选', async () => {
